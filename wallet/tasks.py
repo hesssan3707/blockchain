@@ -1,0 +1,115 @@
+from etebareshahr_dapp.celery import app
+from celery import shared_task
+from wallet.utils import (
+    pay_fee_automatic,
+    transfer_to_safe_wallet,
+    get_user_wallet,
+    get_transaction_fee,
+    get_withdrawal_wallet,
+    get_blockchain,
+    get_currency,
+    get_user,
+    create_income,
+)
+from django.db.models import F
+from provider.nodes.provider_founder_service import ProviderFounderService
+from django.db import transaction as db_transaction
+from provider.tasks.withdrawal_transaction import withdrawal as withdrawal_task
+from django.apps import apps
+from utils import ErrorResponse
+from provider.tasks.direct_transaction import create_withdraw_transaction_task
+
+def process_safe_wallet_fee(blockchain_name):
+    provider = ProviderFounderService().choose_worthiest_provider(blockchain_name)
+    transferable_balance = provider.get_balance()
+    if transferable_balance is not None:
+        fee_transaction_hash = pay_fee_automatic(
+            blockchain_name, transferable_balance.wallet.public_key
+        )
+        transfer_data = {
+            "transaction_hash": fee_transaction_hash,
+            "wallet_balance_id": transferable_balance.id,
+        }
+        return transfer_data
+    return None
+
+
+def safe_wallet_transfer_process(transaction_data):
+    WalletBalance = apps.get_model(app_label="wallet", model_name="WalletBalance")
+    Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
+    fee_transaction_hash = transaction_data.get("transaction_hash")
+    wallet_balance_id = transaction_data.get("wallet_balance_id")
+
+    network_fee_transaction = Transaction.objects.get(
+        transaction_hash=fee_transaction_hash
+    )
+    wallet_balance = WalletBalance.objects.get(id=wallet_balance_id)
+    wallet = wallet_balance.wallet
+
+    if network_fee_transaction.status == "success":
+
+        blockchain_name = wallet.blockchain.name
+        sender_address = wallet.public_key
+        currency_symbol = wallet_balance.currency.symbol
+        amount = wallet_balance.network_balance
+        # Assuming transfer_to_safe_wallet returns the safe_wallet_transaction_hash
+        try:
+            safe_wallet_transaction_hash = transfer_to_safe_wallet(
+                blockchain_name, sender_address, currency_symbol, amount
+            )
+
+            transaction_data = {
+                "transaction_hash": safe_wallet_transaction_hash,
+                "wallet_balance_id": wallet_balance_id,
+            }
+            return transaction_data
+        except Exception as e:
+            raise e
+    else:
+        raise Exception("Network fee transaction failed")
+
+
+
+
+def withdrawal(
+    recipient_address: str,
+    amount: float,
+    blockchain_name: str,
+    currency_symbol: str,
+    user_identifier: str,
+    agreed_fee: float,
+):
+    user_wallet = get_user_wallet(blockchain_name, user_identifier)
+    final_amount = amount - agreed_fee
+    Currency = apps.get_model(app_label="user", model_name="Currency")
+    provider = ProviderFounderService().choose_worthiest_provider(blockchain_name)
+    currency = Currency.objects.get(
+        symbol=currency_symbol, blockchain__name=blockchain_name
+    )
+    if currency.is_token:
+        token_balance = provider.get_token_balance(user_wallet.public_key, currency)
+        if token_balance >= final_amount:
+            transaction_object = provider.create_transaction(
+                user_wallet.public_key, recipient_address, final_amount, currency_symbol
+            )
+            create_withdraw_transaction_task(transaction_object.id)
+        else:
+            main_wallet = get_withdrawal_wallet(blockchain_name).get("public_key")
+            transaction_object = provider.create_transaction(
+                main_wallet, recipient_address, final_amount, currency_symbol
+            )
+            create_withdraw_transaction_task(transaction_object.id)
+    else:
+        coin_balance = provider.get_coin_balance(user_wallet.public_key)
+        # if coin_balance >= final_amount:
+        transaction_object = provider.create_transaction(
+                user_wallet.public_key, recipient_address, final_amount, currency_symbol
+            )
+        create_withdraw_transaction_task(transaction_object.id)
+        # else:
+        #     main_wallet = get_withdrawal_wallet(blockchain_name).get("public_key")
+        #     transaction_object = provider.create_transaction(
+        #         main_wallet, recipient_address, final_amount, currency_symbol
+        #     )
+        #     create_withdraw_transaction_task(transaction_object.id)
+    return transaction_object.uuid

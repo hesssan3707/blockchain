@@ -1,0 +1,256 @@
+from rest_framework.views import APIView, status
+from rest_framework.response import Response
+from user.models.user import User
+from wallet.models.wallet_balance import WalletBalance
+from wallet.models.wallet import Wallet
+from django.shortcuts import get_object_or_404
+from wallet.serializers import TransactionRequestSerializer, TransactionSerializer
+from wallet.tasks import withdrawal
+from wallet.models import Transaction
+from user.models.blockchian import Blockchain
+from provider.exchanges.nobitex import Nobitex
+
+class WalletAddressView(APIView):
+
+    def get(self, request):
+        wallet = Wallet.get_or_create_wallet(
+            request.GET.get("blockchain_name"), request.GET.get("user_identifier")
+        )
+        if wallet:
+            return Response(
+                {
+                    "data": {
+                        "address": wallet.public_key,
+                        "blockchain_name": wallet.blockchain.name,
+                    },
+                    "message": "Wallet retrieved/created successfully",
+                    "status": 200,
+                },
+                status=status.HTTP_200_OK,
+            )
+        return Response(
+            {
+                "data": None,
+                "message": "User or Blackchain Not Found",
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+
+class BalanceView(APIView):
+
+    def get(self, request):
+        blockchain_name = request.GET.get("blockchain_name")
+        user_identifier = request.GET.get("user_identifier")
+
+        if user_identifier is None:
+            return Response(
+                {
+                    "data": None,
+                    "message": "user_identifier query param is required",
+                    "status": 400,
+                },
+                status=400,
+            )
+        try:
+            user = User.objects.get(identifier=user_identifier)
+        except:
+            return Response(
+                {"data": None, "message": "User not found", "status": 404}, status=404
+            )
+
+        if blockchain_name:
+            user_assets = {}
+
+            wallet = get_object_or_404(
+                Wallet, user=user, blockchain__name=blockchain_name
+            )
+            wallet_balances = WalletBalance.objects.filter(wallet=wallet)
+
+            user_assets = {
+                "blockchain_name": wallet.blockchain.name,
+                "wallet_address": wallet.public_key,
+                "assets": [],
+            }
+
+            for wallet_balance in wallet_balances:
+                user_assets["assets"].append(
+                    {
+                        "currency_symbol": wallet_balance.currency.symbol,
+                        "value": wallet_balance.user_balance,
+                    }
+                )
+        else:
+            user_assets = []
+            wallets = Wallet.objects.filter(user=user)
+
+            for wallet in wallets:
+                wallet_balances = WalletBalance.objects.filter(wallet=wallet)
+
+                user_assets.append(
+                    {
+                        "blockchain_name": wallet.blockchain.name,
+                        "wallet_address": wallet.public_key,
+                        "assets": [],  # Initialize assets list
+                    }
+                )
+
+                for wallet_balance in wallet_balances:
+                    user_assets[-1]["assets"].append(
+                        {
+                            "currency_symbol": wallet_balance.currency.symbol,
+                            "value": wallet_balance.user_balance,
+                        }
+                    )
+
+        return Response({"data": user_assets, "message": "", "status": 200}, status=200)
+
+
+class TransactionView(APIView):
+    def post(self, request, *args, **kwargs):
+        serializer = TransactionRequestSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+        # if data["blockchain_name"] != "BSC":
+        #     Nobitex.withdrawal(
+        #         data["wallet_address"],
+        #         data["amount"],
+        #         data["blockchain_name"],
+        #         data["currency_symbol"],
+        #         data["user_identifier"],
+        #         data["agreed_fee"],
+        #     )
+        # else:
+        tx_id = withdrawal(
+            data["wallet_address"],
+            data["amount"],
+            data["blockchain_name"],
+            data["currency_symbol"],
+            data["user_identifier"],
+            data["agreed_fee"],
+        )
+
+        return self.success_response(
+            f"{tx_id}",
+            status.HTTP_200_OK,
+        )
+
+    def get(self, request):
+        user_identifier = request.GET.get("user_identifier")
+        uuid = request.GET.get("uuid")
+
+        if not user_identifier:
+            return self.error_response(
+                "User identifier required", status.HTTP_422_UNPROCESSABLE_ENTITY
+            )
+
+        try:
+            user = User.objects.prefetch_related("wallet_set").get(
+                identifier=user_identifier
+            )
+        except User.DoesNotExist:
+            return self.user_not_found_response()
+
+        try:
+            transaction = Transaction.objects.get(uuid=uuid)
+        except Blockchain.DoesNotExist:
+            return self.error_response(
+                "Transaction not found", status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = TransactionSerializer(transaction)
+        return Response(
+            {
+                "data": serializer.data,
+                "message": "User transactions retrieved successfully",
+                "status": 200,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def error_response(self, message, status_code):
+        return Response(
+            {
+                "data": None,
+                "message": message,
+                "status": status_code,
+            },
+            status=status_code,
+        )
+
+    def success_response(self, message, status_code):
+        return Response(
+            {
+                "data": None,
+                "message": message,
+                "status": status_code,
+            },
+            status=status_code,
+        )
+
+    def user_not_found_response(self):
+        return self.error_response("User not found", status.HTTP_404_NOT_FOUND)
+
+
+class TransactionListView(APIView):
+    def get(self, request):
+        user_identifier = request.GET.get("user_identifier")
+        blockchain_name = request.GET.get("blockchain_name")
+
+        if not user_identifier:
+            return self.error_response(
+                "User identifier required", status.HTTP_422_UNPROCESSABLE_ENTITY
+            )
+
+        try:
+            user = User.objects.prefetch_related("wallet_set").get(
+                identifier=user_identifier
+            )
+        except User.DoesNotExist:
+            return self.user_not_found_response()
+
+        try:
+            blockchain = Blockchain.objects.get(name=blockchain_name)
+        except Blockchain.DoesNotExist:
+            return self.error_response(
+                "Blockchain not found", status.HTTP_404_NOT_FOUND
+            )
+
+        user_wallets = user.wallet_set.filter(blockchain=blockchain)
+        user_transactions = Transaction.objects.filter(wallet__in=user_wallets)
+
+        serializer = TransactionSerializer(user_transactions, many=True)
+        return Response(
+            {
+                "data": serializer.data,
+                "message": "User transactions retrieved successfully",
+                "status": 200,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def error_response(self, message, status_code):
+        return Response(
+            {
+                "data": None,
+                "message": message,
+                "status": status_code,
+            },
+            status=status_code,
+        )
+
+    def success_response(self, message, status_code):
+        return Response(
+            {
+                "data": None,
+                "message": message,
+                "status": status_code,
+            },
+            status=status_code,
+        )
+
+    def user_not_found_response(self):
+        return self.error_response("User not found", status.HTTP_404_NOT_FOUND)
