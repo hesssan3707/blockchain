@@ -65,7 +65,7 @@ def transfer_tron_network_fee():
 #         update_wallet_balance(safe_wallet_transfer)
 
 
-@shared_task
+# @shared_task
 def balance_collector_task():
     users = User.objects.all()
     for user in users:

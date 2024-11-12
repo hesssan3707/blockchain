@@ -21,6 +21,7 @@ class WalletAddressView(APIView):
                 {
                     "data": {
                         "address": wallet.public_key,
+                        "memo": wallet.memo,
                         "blockchain_name": wallet.blockchain.name,
                     },
                     "message": "Wallet retrieved/created successfully",
@@ -131,6 +132,7 @@ class TransactionView(APIView):
             data["currency_symbol"],
             data["user_identifier"],
             data["agreed_fee"],
+            data.get("memo", None),
         )
 
         return self.success_response(
@@ -214,13 +216,12 @@ class TransactionListView(APIView):
 
         try:
             blockchain = Blockchain.objects.get(name=blockchain_name)
+            user_wallets = user.wallet_set.filter(blockchain=blockchain)
+            user_transactions = Transaction.objects.filter(wallet__in=user_wallets)
         except Blockchain.DoesNotExist:
-            return self.error_response(
-                "Blockchain not found", status.HTTP_404_NOT_FOUND
+            user_transactions = Transaction.objects.filter(
+                wallet__in=user.wallet_set.all()
             )
-
-        user_wallets = user.wallet_set.filter(blockchain=blockchain)
-        user_transactions = Transaction.objects.filter(wallet__in=user_wallets)
 
         serializer = TransactionSerializer(user_transactions, many=True)
         return Response(

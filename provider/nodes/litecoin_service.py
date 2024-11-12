@@ -135,13 +135,15 @@ class LitecoinService(ProviderBaseService):
             transaction_hash=transaction_hash,
         )
         if sync_transaction is True:
-            self._create_transaction(
+            hash = self._create_transaction(
                 wallet,
                 recipient_address,
                 amount,
                 token_symbol,
                 tx_type,
             )
+            transaction.transaction_hash = hash
+            transaction.save()
         return transaction
 
     def get_transaction_status_with_hash(self, transaction_hash: str):

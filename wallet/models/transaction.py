@@ -111,7 +111,7 @@ class Transaction(BaseModel):
             ]
 
             balances = (
-                cls.objects.filter(user=user, status="success")
+                cls.objects.filter(user=user, status="success", currency__symbol="BTC")
                 .values(
                     "currency__symbol",
                     "currency__blockchain__name",

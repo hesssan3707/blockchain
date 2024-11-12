@@ -15,6 +15,7 @@ def withdrawal(
     recipient_address,
     amount,
     currency_symbol,
+    memo=None,
 ):
     try:
         create_transaction_task = create_transaction_with_private_key.s(

@@ -42,6 +42,7 @@ class TransactionRequestSerializer(serializers.Serializer):
         },
         required=True,
     )
+    memo = serializers.IntegerField(required=False)
 
     def validate_user_identifier(self, value):
         if value is None or not User.objects.filter(identifier=value).exists():

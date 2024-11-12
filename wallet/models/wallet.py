@@ -14,6 +14,7 @@ class Wallet(BaseModel):
     public_key = models.CharField(max_length=255, null=False, db_index=True)
     private_key = models.CharField(max_length=255, db_index=True, null=True, blank=True)
     mnemonic = models.CharField(max_length=255, null=True, blank=True)
+    memo = models.PositiveIntegerField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     admin_wallet = models.BooleanField(default=False)
     exchange_wallet = models.BooleanField(default=False)
@@ -29,11 +30,12 @@ class Wallet(BaseModel):
     def get_or_create_wallet(cls, blockchain_name, user_identifier):
         try:
             user = User.objects.get(identifier=user_identifier)
-            blockchain = Blockchain.objects.get(name=blockchain_name)
         except Exception:
             return None
         try:
-            wallet = cls.objects.get(user=user, blockchain=blockchain, is_active=1)
+            wallet = cls.objects.get(
+                user=user, blockchain__name=blockchain_name, is_active=1
+            )
         except cls.DoesNotExist:
             wallet = (
                 WalletGeneratorFactory()
