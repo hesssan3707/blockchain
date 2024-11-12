@@ -71,13 +71,15 @@ class BsscanService(ProviderBaseService):
             transaction_hash=transaction_hash,
         )
         if sync_transaction is True:
-            self._create_transaction(
-                wallet.public_key,
+            hash = self._create_transaction(
+                wallet,
                 recipient_address,
                 amount,
                 token_symbol,
                 tx_type,
             )
+            transaction.transaction_hash = hash
+            transaction.save()
         return transaction
 
     def create_transaction_with_private_key(

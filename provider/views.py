@@ -4,7 +4,7 @@ from rest_framework.views import APIView, status
 from rest_framework.response import Response
 from provider.nodes.etherscan_service import EtherscanService
 from provider.nodes.tron_grid_service import TronGridService
-from provider.nodes.bsscan_service import BsscanService
+from provider.nodes.ripple_service import RippleService
 from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
 from provider.nodes.provider_founder_service import ProviderFounderService
 from provider.enums import ProviderNames
@@ -36,14 +36,14 @@ class ProviderView(APIView):
 
     def get(self, request):
         print()
-        # user = User.objects.get(identifier="admin")
+        user = User.objects.get(identifier="admin")
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
-        balance_collector_task()
+        # balance_collector_task()
         # check_block_data()
         # Get balance
         # test = (
         #     ThirdPartyProviderFactory()
-        #     .create_third_party_service(self.provider_names.LITECOIN.value)
+        #     .create_third_party_service("BTC")
         #     .check_block_data()
         # )
         # test = Nobitex().withdrawal(
@@ -151,6 +151,8 @@ class ProviderView(APIView):
         # print(test)
         # user = User.objects.get(identifier="admin")
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
+        # balance_collector_task()
+        test = RippleService().check_block_data()
         return Response({"test": test})
 
     # def transfer_to_safe_wallet(self):

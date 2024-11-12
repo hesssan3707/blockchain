@@ -1,29 +1,17 @@
 from .provider_base_service import ProviderBaseService
 from provider.enums import BlockchainName
-import logging
 import requests
 from utils.response import ErrorResponse
 from user.models.currency import Currency
 from django.apps import apps
-
 from user.models.blockchian import Blockchain
 import os
 from django.db.models import F
 import json
 from django.db import IntegrityError
-from tronpy.keys import to_base58check_address
-from tronpy.abi import tron_abi
-from litecoinutils.keys import P2pkhAddress, PrivateKey, P2wpkhAddress
-import hashlib
-import base58
-from pycoin.coins.bitcoin import Tx
-from pycoin.encoding.hexbytes import b2h_rev, h2b, h2b_rev
+from litecoinutils.keys import PrivateKey
+from pycoin.encoding.hexbytes import h2b, h2b_rev
 from pycoin.coins.tx_utils import create_signed_tx
-from pycoin.block import Block
-from pycoin.coins.bitcoin.Tx import Tx
-from pycoin.satoshi.satoshi_int import parse_satoshi_int
-from pycoin.satoshi.satoshi_string import parse_satoshi_string
-from pycoin.satoshi.satoshi_struct import parse_struct
 from pycoin.symbols.btc import network as btc_network
 
 
@@ -38,10 +26,10 @@ class BitcoinService(ProviderBaseService):
         self.blockchain_name = BlockchainName
 
     def get_base_url(self):
-        return self.provider.url
+        pass
 
     def get_api_key(self):
-        return self.provider.api_key
+        pass
 
     def get_transaction_detail_with_transaction_hash(self, transaction_hash):
         pass
@@ -121,13 +109,15 @@ class BitcoinService(ProviderBaseService):
             transaction_hash=transaction_hash,
         )
         if sync_transaction is True:
-            self._create_transaction(
+            hash = self._create_transaction(
                 wallet,
                 recipient_address,
                 amount,
                 token_symbol,
                 tx_type,
             )
+            transaction.transaction_hash = hash
+            transaction.save()
         return transaction
 
     def get_transaction_status_with_hash(self, transaction_hash: str):
@@ -151,16 +141,52 @@ class BitcoinService(ProviderBaseService):
     def set_private_key(private_key):
         return PrivateKey(bytes.fromhex(private_key))
 
-    def build_transaction(self, sender_wallet, recipient_wallet, amount):
-        amount_in_satoshis = int(amount * 10**8)
-        unspent_transactions = self.get_unspent_transactions(sender_wallet.public_key)
-        total_unspent_value = sum([utxo.coin_value for utxo in unspent_transactions])
-        fee = 50000  # Adjust this value as needed
-        change_amount = total_unspent_value - amount_in_satoshis - fee
-        req_output_transactions = [(recipient_wallet, amount_in_satoshis)]
-        if change_amount > 0:
-            req_output_transactions.append((sender_wallet.public_key, change_amount))
+    def build_transaction(self, sender_wallet, recipient_wallet, amount, tx_type):
+        if amount <= 0.00000546:
+            raise ValueError("Invalid amount")
 
+        # Convert amount to satoshis
+        amount_in_satoshis = int(amount * 1e8)
+
+        # Get unspent transactions (UTXOs)
+        unspent_transactions = self.get_unspent_transactions(sender_wallet.public_key)
+
+        # Calculate fee rate and estimated transaction size
+        fee_rate = self.get_current_fee_rate()
+        tx_size = self.estimate_tx_size(
+            len(unspent_transactions), 2
+        )  # Assuming 2 outputs
+        fee = self.calculate_fee(fee_rate, tx_size)  # Fee in satoshis
+
+        if tx_type == "balance_collector":
+            amount_to_send = amount_in_satoshis - fee
+            if amount_to_send <= 0:
+                raise ValueError(
+                    "Amount after fee deduction must be greater than zero."
+                )
+        else:
+            amount_to_send = amount_in_satoshis
+
+        total_unspent_value = sum([utxo.coin_value for utxo in unspent_transactions])
+        total_required = amount_to_send + fee
+        if total_unspent_value < total_required:
+            raise ValueError("Insufficient funds to cover the amount and fee.")
+
+        change_amount = total_unspent_value - total_required
+
+        # Prepare transaction outputs
+        req_output_transactions = [(recipient_wallet, amount_to_send)]
+
+        # Add change output if necessary
+        dust_threshold = 546  # Satoshis
+        if change_amount > dust_threshold:
+            req_output_transactions.append((sender_wallet.public_key, change_amount))
+        else:
+            # Add the small change to the fee to avoid dust output
+            fee += change_amount
+            change_amount = 0
+
+        # Create and sign the transaction
         tx = create_signed_tx(
             btc_network,
             unspent_transactions,
@@ -191,7 +217,7 @@ class BitcoinService(ProviderBaseService):
                 )
             return spendables
         else:
-            raise ErrorResponse(message=response.json()["message"])
+            raise ErrorResponse(response.json())
 
     def broadcast_transaction(self, signed_transaction):
         data = {"tx": signed_transaction.as_hex()}
@@ -200,7 +226,7 @@ class BitcoinService(ProviderBaseService):
             "https://api.blockcypher.com/v1/btc/main/txs/push",
             data=json.dumps(data).encode("utf8"),
         )
-        return response.json()
+        return response.json()["tx"]["hash"]
 
     def get_fee_price_in_network_coin(self):
         pass
@@ -211,6 +237,20 @@ class BitcoinService(ProviderBaseService):
     def get_balance(self):
         pass
 
+    def get_current_fee_rate(self):
+        response = requests.get("https://mempool.space/api/v1/fees/recommended")
+        if response.status_code != 200:
+            raise Exception(f"Failed to fetch fee rates: {response.text}")
+        data = response.json()
+        fee_rate = data["fastestFee"]
+        return fee_rate
+
+    def estimate_tx_size(self, num_inputs, num_outputs):
+        return 10 + (num_inputs * 148) + (num_outputs * 34)
+
+    def calculate_fee(self, fee_rate_per_byte, tx_size):
+        return fee_rate_per_byte * tx_size
+
     def _create_transaction(
         self,
         sender_address,
@@ -219,31 +259,74 @@ class BitcoinService(ProviderBaseService):
         token_symbol="BTC",
         tx_type="withdrawal",
     ):
-        Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
-        blockchain = Blockchain.objects.get(name="BTC")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-        currency = Currency.objects.get(symbol=token_symbol, blockchain=blockchain)
-        sender_wallet = Wallet.objects.get(public_key=sender_address)
-        transaction = self.build_transaction(sender_wallet, recipient_address, amount)
-        transaction_hash = self.broadcast_transaction(transaction)
-        Transaction.objects.create(
-            currency=currency,
-            blockchain=blockchain,
-            wallet=sender_wallet,
-            transaction_hash=transaction_hash,
-            value=amount,
-            type=tx_type,
-            user=sender_wallet.user,
-            status="waiting",
-            external_wallet=recipient_address,
+        sender_wallet = Wallet.objects.get(public_key=sender_address.public_key)
+
+        transaction = self.build_transaction(
+            sender_wallet, recipient_address, amount, tx_type
         )
+        transaction_hash = self.broadcast_transaction(transaction)
         return transaction_hash
+
+    def get_latest_block_number(self):
+        url = "https://bitcoin-rpc.publicnode.com"
+        headers = {"content-type": "application/json"}
+
+        payload = json.dumps(
+            {
+                "method": "getblockcount",
+                "params": [],
+                "jsonrpc": "1.0",
+                "id": "getblockcount",
+            }
+        )
+        response = requests.post(url, headers=headers, data=payload)
+        if response.status_code != 200:
+            raise Exception(f"RPC call failed: {response.text}")
+        result = response.json()
+        block_count = result.get("result")
+        return int(block_count)
+
+    def create_batch_request(self):
+        batch_payload = []
+        block_num = self.get_latest_block_number()
+        for block_number in range(block_num - 5, block_num):
+            batch_payload.append(
+                {
+                    "jsonrpc": "1.0",
+                    "method": "getblockhash",
+                    "params": [block_number],
+                    "id": block_number,
+                }
+            )
+        return json.dumps(batch_payload)
+
+    def get_blocks_hash(self, batch_payload):
+        response = requests.post(
+            "https://bitcoin-rpc.publicnode.com",
+            data=batch_payload,
+            headers={"Content-Type": "application/json"},
+        )
+        return response.json()
 
     def fetch_blocks_data(self):
         batch_payload = self.create_batch_request()
+        blocks_hash = self.get_blocks_hash(batch_payload)
+        hash_list = [hash["result"] for hash in blocks_hash]
+        batch_payload = []
+        for hash in hash_list:
+            batch_payload.append(
+                {
+                    "method": "getblock",
+                    "params": [hash, 2],
+                    "jsonrpc": "1.0",
+                    "id": hash,
+                }
+            )
+
         response = requests.post(
-            "https://api.trongrid.io/jsonrpc",
-            data=batch_payload,
+            "https://bitcoin-rpc.publicnode.com",
+            json=batch_payload,
             headers={"Content-Type": "application/json"},
         )
         return response.json()
@@ -251,89 +334,61 @@ class BitcoinService(ProviderBaseService):
     def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         if (
-            int(tx["value"], 16) > 0
-            and tx["to"]
-            and to_base58check_address(tx["to"]) in wallet_addresses
-            or to_base58check_address(tx["from"]) in wallet_addresses
+            tx.get("txid")
+            == "328fb4a028c6592898eb00e81b54a1fc5f5b38ea437df48ae2018288cb6be3ef"
         ):
-            to_address = to_base58check_address(tx["to"])
-            currency = Currency.objects.get(blockchain=blockchain, symbol="TRX")
-            amount = int(tx["value"], 16) / (10**6)
-            try:
-                wallet = Wallet.objects.get(
-                    public_key=to_address, blockchain=blockchain
-                )
-            except:
-                wallet = None
-            return currency, amount, wallet
-
-        # Check for token transfer
-        if (
-            tx["input"][:10] == "0xa9059cbb"
-        ):  # Method ID for `transfer(address,uint256)`
-            decoded = tron_abi.decode_abi(
-                ["address", "uint256"], bytes.fromhex(tx["input"][10:])
-            )
-            to_address = to_base58check_address(decoded[0])
-            from_address = to_base58check_address(tx["from"])
-            if (
-                to_address not in wallet_addresses
-                or from_address not in wallet_addresses
-            ):
-                return None, None, None
-            try:
-
-                currency = Currency.objects.get(
-                    blockchain=blockchain,
-                    token_address=to_base58check_address(tx["to"]),
-                )
-                token_value = decoded[1] / (10**6)
+            pass
+        for vout in tx.get("vout", []):
+            script_pub_key = vout.get("scriptPubKey", {})
+            address = script_pub_key.get("address", [])
+            if address in wallet_addresses:
+                currency = Currency.objects.get(blockchain=blockchain, symbol="BTC")
+                amount = float(vout["value"])
                 try:
                     wallet = Wallet.objects.get(
-                        public_key=to_address, blockchain=blockchain
+                        public_key=address, blockchain=blockchain
                     )
                 except:
                     wallet = None
-                return currency, token_value, wallet
-            except:
-                pass
+                return currency, amount, wallet
         return None, None, None
 
     def check_block_data(self):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
-        blockchain = Blockchain.objects.get(name="TRON")
+        blockchain = Blockchain.objects.get(name="BTC")
         wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
             "public_key", flat=True
         )
         blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
-            for tx in block["result"]["transactions"]:
+            for tx in block["result"]["tx"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
                     blockchain, tx, wallet_list
                 )
                 if currency:
                     if not Transaction.objects.filter(
-                        transaction_hash=tx["hash"][2:]
+                        transaction_hash=tx["txid"]
                     ).exists():
                         Transaction.objects.create(
                             currency=currency,
                             blockchain=blockchain,
                             wallet=wallet,
                             user=wallet.user,
-                            transaction_hash=tx["hash"][2:],
+                            transaction_hash=tx["txid"],
                             value=amount,
                             type="deposit",
                             status="success",
-                            external_wallet=to_base58check_address(tx["from"]),
                         )
                     else:
-                        Transaction.objects.filter(
-                            transaction_hash=tx["hash"][2:]
-                        ).update(status="success")
+                        Transaction.objects.filter(transaction_hash=tx["txid"]).update(
+                            status="success"
+                        )
 
             try:
-                BlockHistory.objects.create(number=block["id"], blockchain=blockchain)
+                BlockHistory.objects.create(
+                    number=block["result"]["height"], blockchain=blockchain
+                )
             except IntegrityError:
                 pass

@@ -2,6 +2,7 @@ from provider.nodes.provider_founder_service import ProviderFounderService
 import logging
 from celery import shared_task
 from django.apps import apps
+from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
 
 
 @shared_task(bind=True, max_retries=3)
@@ -45,8 +46,8 @@ def create_withdraw_transaction_task(transaction_id):
     Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
     transaction = Transaction.objects.get(id=transaction_id)
     transaction_hash = (
-        ProviderFounderService()
-        .choose_worthiest_provider(transaction.blockchain.name)
+        ThirdPartyProviderFactory()
+        .create_third_party_service(transaction.blockchain.name)
         ._create_transaction(
             transaction.wallet.public_key,
             transaction.external_wallet,

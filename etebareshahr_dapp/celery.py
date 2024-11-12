@@ -55,8 +55,16 @@ app.conf.beat_schedule = {
     #     "task": "provider.tasks.check_block_data.get_tron_block_data_task",
     #     "schedule": crontab(minute="*/1"),
     # },
-    "block_data_ltc_update": {
-        "task": "provider.tasks.check_block_data.get_litecoin_block_data_task",
+    # "block_data_ltc_update": {
+    #     "task": "provider.tasks.check_block_data.get_litecoin_block_data_task",
+    #     "schedule": crontab(minute="*/1"),
+    # },
+    # "block_data_btc_update": {
+    #     "task": "provider.tasks.check_block_data.get_bitcoin_block_data_task",
+    #     "schedule": crontab(minute="*/1"),
+    # },
+    "block_data_xrp_update": {
+        "task": "provider.tasks.check_block_data.get_ripple_block_data_task",
         "schedule": crontab(minute="*/1"),
     },
     # "update_mid_priority_balance": {

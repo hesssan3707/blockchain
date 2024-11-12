@@ -18,6 +18,8 @@ from provider.tasks.withdrawal_transaction import withdrawal as withdrawal_task
 from django.apps import apps
 from utils import ErrorResponse
 from provider.tasks.direct_transaction import create_withdraw_transaction_task
+from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
+
 
 def process_safe_wallet_fee(blockchain_name):
     provider = ProviderFounderService().choose_worthiest_provider(blockchain_name)
@@ -78,11 +80,12 @@ def withdrawal(
     currency_symbol: str,
     user_identifier: str,
     agreed_fee: float,
+    memo=None,
 ):
     user_wallet = get_user_wallet(blockchain_name, user_identifier)
     final_amount = amount - agreed_fee
     Currency = apps.get_model(app_label="user", model_name="Currency")
-    provider = ProviderFounderService().choose_worthiest_provider(blockchain_name)
+    provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
     currency = Currency.objects.get(
         symbol=currency_symbol, blockchain__name=blockchain_name
     )
@@ -100,16 +103,21 @@ def withdrawal(
             )
             create_withdraw_transaction_task(transaction_object.id)
     else:
-        coin_balance = provider.get_coin_balance(user_wallet.public_key)
-        # if coin_balance >= final_amount:
-        transaction_object = provider.create_transaction(
-                user_wallet.public_key, recipient_address, final_amount, currency_symbol
+        if currency.symbol == "XRP":
+            transaction_object = provider.create_transaction(
+                user_wallet,
+                recipient_address,
+                final_amount,
+                currency_symbol,
+                sync_transaction=True,
+                memo=memo,
             )
-        create_withdraw_transaction_task(transaction_object.id)
-        # else:
-        #     main_wallet = get_withdrawal_wallet(blockchain_name).get("public_key")
-        #     transaction_object = provider.create_transaction(
-        #         main_wallet, recipient_address, final_amount, currency_symbol
-        #     )
-        #     create_withdraw_transaction_task(transaction_object.id)
+        else:
+            transaction_object = provider.create_transaction(
+                user_wallet.public_key,
+                recipient_address,
+                final_amount,
+                currency_symbol,
+                sync_transaction=False,
+            )
     return transaction_object.uuid

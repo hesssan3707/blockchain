@@ -10,6 +10,7 @@ from wallet.models.income import Income
 from wallet.exceptions import WalletNotFoundException
 import os
 from provider.exchanges.nobitex import Nobitex
+from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
 
 
 BSC_SAFE_WALLET = os.environ.get("BSC_SAFE_WALLET_PUBLIC_KEY")
@@ -51,19 +52,21 @@ def pay_fee_automatic(blockchain_name: str, reception_wallet):
 
 
 def transfer_to_safe_wallet(blockchain_name, sender_address, currency_symbol, amount):
-    # safe_wallets = {
-    #     "BSC": os.environ.get("BSC_SAFE_WALLET_PUBLIC_KEY"),
-    #     "ETH": os.environ.get("ETH_SAFE_WALLET_PUBLIC_KEY"),
-    #     "TRON": os.environ.get("TRON_SAFE_WALLET_PUBLIC_KEY"),
-    # }
+    safe_wallets = {
+        "BSC": os.environ.get("BSC_SAFE_WALLET_PUBLIC_KEY"),
+        "ETH": os.environ.get("ETH_SAFE_WALLET_PUBLIC_KEY"),
+        "TRON": os.environ.get("TRON_SAFE_WALLET_PUBLIC_KEY"),
+        "BTC": os.environ.get("BTC_SAFE_WALLET_PUBLIC_KEY"),
+    }
 
-    # safe_wallet = safe_wallets.get(blockchain_name)
-    safe_wallet = Nobitex().get_wallet_address(blockchain_name)[8:]
+    safe_wallet = safe_wallets.get(blockchain_name)
+    # safe_wallet = Nobitex().get_wallet_address(blockchain_name)[8:]
     try:
         if safe_wallet is None:
             raise ValueError(f"Unknown blockchain: {blockchain_name}")
-
-        provider = ProviderFounderService().choose_worthiest_provider(blockchain_name)
+        provider = ThirdPartyProviderFactory().create_third_party_service(
+            blockchain_name
+        )
 
         transaction_hash = provider.create_transaction(
             sender_address,

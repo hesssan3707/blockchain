@@ -7,6 +7,7 @@ class BlockchainName(Enum):
     ETH = "ETH"
     LTC = "LTC"
     BTC = "BTC"
+    XRP = "XRP"
     ALL = "ALL"
 
 
@@ -16,6 +17,4 @@ class ProviderNames(Enum):
     BSSCAN = "Bsscan"
     LITECOIN = "Litecoin"
     BITCOIN = "Bitcoin"
-
-    GETBLOCK = "Getblock"
-    COIN_MARKET_CAP = "CoinMarketCap"
+    XRP = "Ripple"
