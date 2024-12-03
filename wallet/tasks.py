@@ -74,6 +74,7 @@ def safe_wallet_transfer_process(transaction_data):
 
 
 def withdrawal(
+    id,
     recipient_address: str,
     amount: float,
     blockchain_name: str,
@@ -82,42 +83,51 @@ def withdrawal(
     agreed_fee: float,
     memo=None,
 ):
-    user_wallet = get_user_wallet(blockchain_name, user_identifier)
     final_amount = amount - agreed_fee
     Currency = apps.get_model(app_label="user", model_name="Currency")
     provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
     currency = Currency.objects.get(
         symbol=currency_symbol, blockchain__name=blockchain_name
     )
-    if currency.is_token:
-        token_balance = provider.get_token_balance(user_wallet.public_key, currency)
-        if token_balance >= final_amount:
-            transaction_object = provider.create_transaction(
-                user_wallet.public_key, recipient_address, final_amount, currency_symbol
-            )
-            create_withdraw_transaction_task(transaction_object.id)
-        else:
-            main_wallet = get_withdrawal_wallet(blockchain_name).get("public_key")
-            transaction_object = provider.create_transaction(
+    main_wallet = get_withdrawal_wallet(blockchain_name, final_amount).get("public_key")
+    if currency.symbol == "XRP":
+        transaction_object = provider.create_transaction(
+            main_wallet,
+            recipient_address,
+            final_amount,
+            currency_symbol,
+            memo=memo,
+        )
+    else:
+        transaction_object = provider.create_transaction(
                 main_wallet, recipient_address, final_amount, currency_symbol
             )
-            create_withdraw_transaction_task(transaction_object.id)
-    else:
-        if currency.symbol == "XRP":
-            transaction_object = provider.create_transaction(
-                user_wallet,
-                recipient_address,
-                final_amount,
-                currency_symbol,
-                sync_transaction=True,
-                memo=memo,
-            )
-        else:
-            transaction_object = provider.create_transaction(
-                user_wallet.public_key,
-                recipient_address,
-                final_amount,
-                currency_symbol,
-                sync_transaction=False,
-            )
-    return transaction_object.uuid
+    transaction_object.id = id
+    transaction_object.save()
+    create_withdraw_transaction_task.delay(transaction_object.id)
+    return transaction_object.id
+
+
+def swap(
+    user_identifier: str,
+    amount: float,
+    blockchain_name: str,
+    currency_source: str,
+    currency_dest: str,
+):
+    Currency = apps.get_model(app_label="user", model_name="Currency")
+    currency_source = Currency.objects.get(
+        symbol=currency_source, blockchain__name=blockchain_name
+    )
+    currency_source = Currency.objects.get(
+        symbol=currency_dest, blockchain__name=blockchain_name
+    )
+    user = get_user(user_identifier)
+    provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
+    user_balance = provider.get_balance(user, currency_source)
+
+    if user_balance > amount:
+        transaction_object = provider.swap_currency(
+            user_identifier, amount, blockchain_name, currency_source, currency_dest
+        )
+        return transaction_object.uuid

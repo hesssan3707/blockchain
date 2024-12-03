@@ -168,9 +168,6 @@ class RippleService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
-
     def _create_transaction(
         self,
         sender_wallet,

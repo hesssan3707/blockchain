@@ -5,12 +5,11 @@ from typing import Union
 from provider.enums import ProviderNames
 from user.models.currency import Currency
 from django.apps import apps
-
 import requests
 from user.models.blockchian import Blockchain
 from web3 import Web3
 from utils.response import SuccessResponse, ErrorResponse
-
+from django.db.models import Sum, F, FloatField, ExpressionWrapper, Q, Case, When, Value
 
 class ProviderBaseService(ABC):
 
@@ -21,6 +20,11 @@ class ProviderBaseService(ABC):
 
     @abc.abstractmethod
     def get_base_url(self):
+        pass
+
+    def swap_currency(
+        self, user_identifier, amount, blockchain_name, currency_source, currency_dest
+    ):
         pass
 
     @abc.abstractmethod
@@ -70,9 +74,34 @@ class ProviderBaseService(ABC):
     def create_wallet(self):
         pass
 
-    @abc.abstractmethod
-    def get_balance(self):
-        pass
+    def get_balance(self, user, currency):
+        Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
+        transactions = Transaction.objects.filter(
+            user=user,
+            currency=currency,
+            status="success",
+        )
+
+        # Use aggregate to calculate the balance
+        balance_data = transactions.aggregate(
+            balance=Sum(
+                Case(
+                    # Add value for deposit and balance_collector transactions
+                    When(type="deposit", then=F("value")),
+                    # Subtract value for withdrawal and network_fee transactions
+                    When(
+                        type="withdrawal",
+                        then=ExpressionWrapper(-F("value"), output_field=FloatField()),
+                    ),
+                    default=Value(0),
+                    output_field=FloatField(),
+                )
+            )
+        )
+
+        # Retrieve the balance from the aggregate result, defaulting to 0.0 if None
+        balance = balance_data["balance"] or 0.0
+        return balance
 
     @abc.abstractmethod
     def get_transaction_status_with_hash(self, transaction_hash: str):

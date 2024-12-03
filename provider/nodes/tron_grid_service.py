@@ -310,8 +310,6 @@ class TronGridService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
 
     def create_batch_request(self):
         batch_payload = []

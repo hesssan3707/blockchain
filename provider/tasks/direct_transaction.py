@@ -45,16 +45,28 @@ def create_transaction_with_private_key(
 def create_withdraw_transaction_task(transaction_id):
     Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
     transaction = Transaction.objects.get(id=transaction_id)
-    transaction_hash = (
-        ThirdPartyProviderFactory()
-        .create_third_party_service(transaction.blockchain.name)
-        ._create_transaction(
-            transaction.wallet.public_key,
-            transaction.external_wallet,
-            transaction.value,
-            transaction.currency.symbol,
+    if transaction.currency.symbol == "XRP":
+        transaction_hash = (
+            ThirdPartyProviderFactory()
+            .create_third_party_service(transaction.blockchain.name)
+            ._create_transaction(
+                transaction.wallet.public_key,
+                transaction.external_wallet,
+                transaction.value,
+                memo=transaction.memo,
+            )
         )
-    )
+    else:
+        transaction_hash = (
+            ThirdPartyProviderFactory()
+            .create_third_party_service(transaction.blockchain.name)
+            ._create_transaction(
+                transaction.wallet.public_key,
+                transaction.external_wallet,
+                transaction.value,
+                transaction.currency.symbol,
+            )
+        )
     transaction.transaction_hash = transaction_hash
     transaction.save()
     return transaction_hash

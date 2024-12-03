@@ -27,7 +27,7 @@ SECRET_KEY = 'django-insecure-=gt1k1s4-pa#u2arlxib1d_9@r--!1zt4!k*-g-$xpfozd=-5w
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["local.ubuntu-python-01", "127.0.0.1","87.248.133.174"]
+ALLOWED_HOSTS = ["local.ubuntu-python-01", '*']
 
 # Application definition
 
@@ -80,9 +80,14 @@ WSGI_APPLICATION = 'etebareshahr_dapp.wsgi.application'
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": "dapp",
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": "blockchain",
+        "USER": "barypto_blockchain",
+        "PASSWORD": "Barypto_BlockChain-Data123",
+        "HOST": "192.168.1.106",
+        "PORT": "3306",
     }
+
 }
 
 CACHES = {

@@ -4,9 +4,14 @@ from user.models.user import User
 from wallet.models.wallet_balance import WalletBalance
 from wallet.models.wallet import Wallet
 from django.shortcuts import get_object_or_404
-from wallet.serializers import TransactionRequestSerializer, TransactionSerializer
-from wallet.tasks import withdrawal
-from wallet.models import Transaction
+from wallet.serializers import (
+    TransactionRequestSerializer,
+    TransactionSerializer,
+    SwapSerializer,
+    SettingSerializer,
+)
+from wallet.tasks import withdrawal, swap
+from wallet.models import Transaction, Setting
 from user.models.blockchian import Blockchain
 from provider.exchanges.nobitex import Nobitex
 
@@ -126,6 +131,7 @@ class TransactionView(APIView):
         #     )
         # else:
         tx_id = withdrawal(
+            data["transaction_id"],
             data["wallet_address"],
             data["amount"],
             data["blockchain_name"],
@@ -141,29 +147,22 @@ class TransactionView(APIView):
         )
 
     def get(self, request):
-        user_identifier = request.GET.get("user_identifier")
-        uuid = request.GET.get("uuid")
+        ids = request.GET.getlist("ids")
 
-        if not user_identifier:
-            return self.error_response(
-                "User identifier required", status.HTTP_422_UNPROCESSABLE_ENTITY
+        if not ids:
+            return Response(
+                {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
+            )
+        transactions = Transaction.objects.filter(id__in=ids)
+
+        if not transactions.exists():
+            return Response(
+                {"error": "No transactions found for the provided IDs"},
+                status=status.HTTP_404_NOT_FOUND,
             )
 
-        try:
-            user = User.objects.prefetch_related("wallet_set").get(
-                identifier=user_identifier
-            )
-        except User.DoesNotExist:
-            return self.user_not_found_response()
 
-        try:
-            transaction = Transaction.objects.get(uuid=uuid)
-        except Blockchain.DoesNotExist:
-            return self.error_response(
-                "Transaction not found", status.HTTP_404_NOT_FOUND
-            )
-
-        serializer = TransactionSerializer(transaction)
+        serializer = TransactionSerializer(transactions, many=True)
         return Response(
             {
                 "data": serializer.data,
@@ -255,3 +254,46 @@ class TransactionListView(APIView):
 
     def user_not_found_response(self):
         return self.error_response("User not found", status.HTTP_404_NOT_FOUND)
+
+
+class SwapView(APIView):
+    def post(self, request, *args, **kwargs):
+        serializer = SwapSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+        tx_id = swap(
+            data["user_identifier"],
+            data["amount"],
+            data["blockchain_name"],
+            data["currency_source"],
+            data["currency_dest"],
+        )
+
+        return Response(
+            {
+                "data": None,
+                "message": tx_id,
+                "status": "True",
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class UpdateSettingView(APIView):
+    def put(self, request):
+        key = request.data.get("key")
+        value = request.data.get("value")
+
+        setting, created = Setting.objects.get_or_create(key=key)
+        serializer = SettingSerializer(
+            setting, data={"key": key, "value": value}, partial=True
+        )
+        if serializer.is_valid():
+            serializer.save()
+            response_status = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+            return Response(serializer.data, status=response_status)
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

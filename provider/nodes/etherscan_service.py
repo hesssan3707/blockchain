@@ -387,9 +387,6 @@ class EtherscanService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
-
     def pay_token_transfer_fee_base_on_balance(
         self,
         recipient_address,

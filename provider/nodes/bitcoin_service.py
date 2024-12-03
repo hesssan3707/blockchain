@@ -234,8 +234,6 @@ class BitcoinService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
 
     def get_current_fee_rate(self):
         response = requests.get("https://mempool.space/api/v1/fees/recommended")

@@ -41,11 +41,11 @@ class ProviderView(APIView):
         # balance_collector_task()
         # check_block_data()
         # Get balance
-        # test = (
-        #     ThirdPartyProviderFactory()
-        #     .create_third_party_service("BTC")
-        #     .check_block_data()
-        # )
+        test = (
+            ThirdPartyProviderFactory()
+            .create_third_party_service("BSC")
+            .is_wallet_flagged("0xC29a12Ff6e8Bf6F9CD4EAA12A5C159b0e6FDE534")
+        )
         # test = Nobitex().withdrawal(
         #     "0x4381Ba61A974138613857CA5A4ca2AE8c290E98f", 1, "ETH", "ETH", "user", 0.1
         # )
@@ -152,7 +152,7 @@ class ProviderView(APIView):
         # user = User.objects.get(identifier="admin")
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
         # balance_collector_task()
-        test = RippleService().check_block_data()
+        # test = RippleService().check_block_data()
         return Response({"test": test})
 
     # def transfer_to_safe_wallet(self):
