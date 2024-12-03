@@ -6,7 +6,7 @@ from provider.nodes.provider_founder_service import ProviderFounderService
 from user.exceptions import BlockchainNotFoundException
 from user.models.user import User
 from user.models.blockchian import Blockchain
-from wallet.models.income import Income
+from wallet.models import Income, Setting
 from wallet.exceptions import WalletNotFoundException
 import os
 from provider.exchanges.nobitex import Nobitex
@@ -57,6 +57,7 @@ def transfer_to_safe_wallet(blockchain_name, sender_address, currency_symbol, am
         "ETH": os.environ.get("ETH_SAFE_WALLET_PUBLIC_KEY"),
         "TRON": os.environ.get("TRON_SAFE_WALLET_PUBLIC_KEY"),
         "BTC": os.environ.get("BTC_SAFE_WALLET_PUBLIC_KEY"),
+        "LTC": os.environ.get("LTC_SAFE_WALLET_PUBLIC_KEY"),
     }
 
     safe_wallet = safe_wallets.get(blockchain_name)
@@ -112,21 +113,64 @@ def create_income(user, blockchain, currency, amount, income_type="surcharge_fee
     )
 
 
-def get_withdrawal_wallet(blockchain_name):
+def get_withdrawal_wallet(blockchain_name, amount):
     withdrawal_wallets = {
         "BSC": {
-            "public_key": os.environ.get("BSC_WITHDRAWAL_PUBLIC_KEY"),
-            "private_key": os.environ.get("BSC_WITHDRAWAL_PRIVATE_KEY"),
+            "public_key": os.environ.get("BSC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
         },
         "ETH": {
-            "public_key": os.environ.get("ETH_WITHDRAWAL_PUBLIC_KEY"),
-            "private_key": os.environ.get("ETH_WITHDRAWAL_PRIVATE_KEY"),
+            "public_key": os.environ.get("ETH_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("ETH_SMALL_WITHDRAWAL_PRIVATE_KEY"),
         },
         "TRON": {
-            "public_key": os.environ.get("TRON_WITHDRAWAL_PUBLIC_KEY"),
-            "private_key": os.environ.get("TRON_WITHDRAWAL_PRIVATE_KEY"),
+            "public_key": os.environ.get("TRON_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("TRON_SMALL_WITHDRAWAL_PRIVATE_KEY"),
+        },
+        "LTC": {
+            "public_key": os.environ.get("LTC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("LTC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
+        },
+        "BTC": {
+            "public_key": os.environ.get("BTC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("BTC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
+        },
+        "XRP": {
+            "public_key": os.environ.get("XRP_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+            "private_key": os.environ.get("XRP_SMALL_WITHDRAWAL_PRIVATE_KEY"),
         },
     }
+    if Setting.objects.filter(key="confirmation_required_amount").exists():
+        required_amount = int(
+            Setting.objects.get(key="confirmation_required_amount").value
+        )
+        if amount >= required_amount:
+            withdrawal_wallets = {
+                "BSC": {
+                    "public_key": os.environ.get("BSC_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("BSC_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+                "ETH": {
+                    "public_key": os.environ.get("ETH_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("ETH_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+                "TRON": {
+                    "public_key": os.environ.get("TRON_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("TRON_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+                "LTC": {
+                    "public_key": os.environ.get("LTC_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("LTC_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+                "BTC": {
+                    "public_key": os.environ.get("BTC_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("BTC_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+                "XRP": {
+                    "public_key": os.environ.get("XRP_BIG_WITHDRAWAL_PUBLIC_KEY"),
+                    "private_key": os.environ.get("XRP_BIG_WITHDRAWAL_PRIVATE_KEY"),
+                },
+            }
 
     withdrawal_wallet = withdrawal_wallets.get(blockchain_name, None)
 

@@ -24,6 +24,32 @@ class BsscanService(ProviderBaseService):
         self.blockchain_name = BlockchainName
         self.web3 = Web3(Web3.HTTPProvider("https://bsc-dataseed.binance.org"))
 
+    def is_wallet_flagged(self, address):
+        api_key = (
+            "WJZSVZRG7Q4UZP1IJR4T8YFDQG9MD1NFGZ"  # Replace with your BscScan API key
+        )
+        api_url = f"https://api.bscscan.com/api"
+
+        # Define the query parameters
+        params = {
+            "module": "account",
+            "action": "txlist",  # Example action: get a list of transactions for the wallet
+            "address": address,
+            "startblock": 0,
+            "endblock": 99999999,
+            "sort": "asc",
+            "apikey": api_key,
+        }
+
+        # Send the request
+        response = requests.get(api_url, params=params)
+
+        if response.status_code == 200:
+            data = response.json()
+            if data.get("status") == "1" and data.get("result"):
+                return False
+        return True
+
     def get_base_url(self):
         return self.provider.url
 
@@ -71,14 +97,17 @@ class BsscanService(ProviderBaseService):
             transaction_hash=transaction_hash,
         )
         if sync_transaction is True:
-            hash = self._create_transaction(
+            status, hash = self._create_transaction(
                 wallet,
                 recipient_address,
                 amount,
                 token_symbol,
                 tx_type,
             )
-            transaction.transaction_hash = hash
+            if status:
+                transaction.transaction_hash = hash
+            else:
+                transaction.description = hash
             transaction.save()
         return transaction
 
@@ -520,8 +549,6 @@ class BsscanService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
 
     def pay_token_transfer_fee_base_on_balance(
         self,
@@ -577,7 +604,7 @@ class BsscanService(ProviderBaseService):
         transaction_hash = self.send_raw_transaction(
             signed_transaction.rawTransaction.hex()
         )
-        return transaction_hash
+        return True, transaction_hash
 
     def pay_withdraw_fee(self, recipient_address, token=True):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
@@ -609,39 +636,44 @@ class BsscanService(ProviderBaseService):
         token_symbol="BNB",
         tx_type="withdrawal",
     ):
-        if tx_type == "balance_collector":
-            return self.create_balance_collector_transaction(
-                sender_address, recipient_address, amount, token_symbol
-            )
-        nonce = self.get_transaction_nonce(sender_address)
-        if token_symbol != "BNB":
-            contract = self.get_token_contract(token_symbol)
-            self.pay_withdraw_fee(sender_address)
-            transaction_dict = self.build_token_transaction_object(
-                sender_address, recipient_address, contract, amount, nonce
-            )
-        else:
+        try:
+            if self.is_wallet_flagged(sender_address) or self.is_wallet_flagged(
+                recipient_address
+            ):
+                return False, "Sender wallet or Recipient wallet Flagged"
+
             if tx_type == "balance_collector":
-                transaction_dict = self.build_transaction_object(
-                    sender_address,
-                    recipient_address,
-                    nonce,
-                    amount_to_send,
-                    exact_amount=False,
+                return self.create_balance_collector_transaction(
+                    sender_address, recipient_address, amount, token_symbol
+                )
+            nonce = self.get_transaction_nonce(sender_address)
+            if token_symbol != "BNB":
+                contract = self.get_token_contract(token_symbol)
+                # self.pay_withdraw_fee(sender_address)
+                transaction_dict = self.build_token_transaction_object(
+                    sender_address, recipient_address, contract, amount, nonce
                 )
             else:
-                amount_to_send = amount
                 transaction_dict = self.build_transaction_object(
                     sender_address,
                     recipient_address,
                     nonce,
-                    amount_to_send,
+                    amount,
                 )
 
-        private_key = self.get_wallet_with_public_key(sender_address, "BSC").private_key
+            private_key = self.get_wallet_with_public_key(
+                sender_address, "BSC"
+            ).private_key
 
-        signed_transaction = self.sign_transaction(transaction_dict, private_key)
-        transaction_hash = self.send_raw_transaction(
-            signed_transaction.rawTransaction.hex()
-        )
-        return transaction_hash
+            signed_transaction = self.sign_transaction(transaction_dict, private_key)
+            transaction_hash = self.send_raw_transaction(
+                signed_transaction.rawTransaction.hex()
+            )
+            return True, transaction_hash
+        except Exception as e:
+            return False, e
+
+    def swap_currency(
+        self, user_identifier, amount, blockchain_name, currency_source, currency_dest
+    ):
+        pass

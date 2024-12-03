@@ -8,23 +8,23 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'etebareshahr_dapp.settings')
 from celery import Celery
 from celery.schedules import crontab
 
-setup()
+# setup()
 
 app = Celery('etebareshahr_dapp')
-app.conf.enable_utc = False
-app.config_from_object(settings, namespace='CELERY')
+# app.conf.enable_utc = False
+# app.config_from_object(settings, namespace='CELERY')
 
-app.autodiscover_tasks(
-    [
-        "wallet.tasks.withdrawal_service",
-        "provider.tasks.sch_provider_availability",
-        "provider.tasks.sch_check_wallet_balance",
-        "provider.tasks.sch_safe_wallet_transfer",
-        "provider.tasks.check_block_data",
-        "provider.tasks.direct_transaction",
-    ],
-    force=True,
-)
+# app.autodiscover_tasks(
+#     [
+#         "wallet.tasks.withdrawal_service",
+#         "provider.tasks.sch_provider_availability",
+#         "provider.tasks.sch_check_wallet_balance",
+#         "provider.tasks.sch_safe_wallet_transfer",
+#         "provider.tasks.check_block_data",
+#         "provider.tasks.direct_transaction",
+#     ],
+#     force=True,
+# )
 
 app.conf.beat_schedule = {
     # "eth_safe_wallet_transfer": {
@@ -43,26 +43,26 @@ app.conf.beat_schedule = {
     #     "task": "provider.tasks.sch_check_wallet_balance.update_high_priority_user_balance",
     #     "schedule": crontab(minute="*/15"),
     # },
-    # "block_data_bsc_update": {
-    #     "task": "provider.tasks.check_block_data.get_bsc_block_data_task",
-    #     "schedule": crontab(minute="*/1"),
-    # },
-    # "block_data_eth_update": {
-    #     "task": "provider.tasks.check_block_data.get_eth_block_data_task",
-    #     "schedule": crontab(minute="*/1"),
-    # },
-    # "block_data_tron_update": {
-    #     "task": "provider.tasks.check_block_data.get_tron_block_data_task",
-    #     "schedule": crontab(minute="*/1"),
-    # },
-    # "block_data_ltc_update": {
-    #     "task": "provider.tasks.check_block_data.get_litecoin_block_data_task",
-    #     "schedule": crontab(minute="*/1"),
-    # },
-    # "block_data_btc_update": {
-    #     "task": "provider.tasks.check_block_data.get_bitcoin_block_data_task",
-    #     "schedule": crontab(minute="*/1"),
-    # },
+    "block_data_bsc_update": {
+        "task": "provider.tasks.check_block_data.get_bsc_block_data_task",
+        "schedule": crontab(minute="*/1"),
+    },
+    "block_data_eth_update": {
+        "task": "provider.tasks.check_block_data.get_eth_block_data_task",
+        "schedule": crontab(minute="*/1"),
+    },
+    "block_data_tron_update": {
+        "task": "provider.tasks.check_block_data.get_tron_block_data_task",
+        "schedule": crontab(minute="*/1"),
+    },
+    "block_data_ltc_update": {
+        "task": "provider.tasks.check_block_data.get_litecoin_block_data_task",
+        "schedule": crontab(minute="*/1"),
+    },
+    "block_data_btc_update": {
+        "task": "provider.tasks.check_block_data.get_bitcoin_block_data_task",
+        "schedule": crontab(minute="*/1"),
+    },
     "block_data_xrp_update": {
         "task": "provider.tasks.check_block_data.get_ripple_block_data_task",
         "schedule": crontab(minute="*/1"),
@@ -101,4 +101,4 @@ app.conf.beat_schedule = {
     # },
 }
 
-app.conf.timezone = 'UTC'
+# app.conf.timezone = 'UTC'

@@ -31,9 +31,6 @@ class GetblockService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-    def get_balance(self):
-        pass
-
     def health_check(self):
         pass
 

@@ -2,10 +2,11 @@ from rest_framework import serializers
 from user.models.user import User  # Replace with the actual model you're using
 from user.models.currency import Currency
 from user.models.blockchian import Blockchain
-from wallet.models import Transaction
+from wallet.models import Transaction, Setting
 
 
 class TransactionRequestSerializer(serializers.Serializer):
+    transaction_id = serializers.IntegerField(required=True)
     user_identifier = serializers.CharField(
         error_messages={
             "required": "The user_identifier field is required.",
@@ -95,3 +96,43 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     def get_blockchain_name(self, obj):
         return obj.blockchain.name if obj.blockchain else None
+
+
+class SwapSerializer(serializers.Serializer):
+    user_identifier = serializers.CharField(required=True)
+    amount = serializers.FloatField(required=True)
+    blockchain_name = serializers.CharField(required=True)
+    currency_source = serializers.CharField(required=True)
+    currency_dest = serializers.CharField(required=True)
+
+    def validate_user_identifier(self, value):
+        if value is None or not User.objects.filter(identifier=value).exists():
+            raise serializers.ValidationError(
+                "User identifier does not exist in the database."
+            )
+        return value
+
+    def validate_currency_symbol(self, value):
+        if value is None or not Currency.objects.filter(symbol=value).exists():
+            raise serializers.ValidationError(
+                "Currency_symbol does not exist in the database."
+            )
+        return value
+
+    def validate_blockchain_name(self, value):
+        if value is None or not Blockchain.objects.filter(name=value).exists():
+            raise serializers.ValidationError(
+                "Blockchain does not exist in the database."
+            )
+        return value
+
+    def __call__(self, *args, **kwargs):
+        self.validate_user_identifier(self.initial_data.get("user_identifier"))
+        self.validate_currency_symbol(self.initial_data.get("currency_symbol"))
+        self.validate_blockchain_name(self.initial_data.get("blockchain_name"))
+
+
+class SettingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Setting
+        fields = ["key", "value"]

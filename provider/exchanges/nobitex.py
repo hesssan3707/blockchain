@@ -43,6 +43,8 @@ class Nobitex:
                 "BSC": os.environ.get("BSC_SAFE_WALLET_PUBLIC_KEY"),
                 "ETH": os.environ.get("ETH_SAFE_WALLET_PUBLIC_KEY"),
                 "TRON": os.environ.get("TRON_SAFE_WALLET_PUBLIC_KEY"),
+                "BTC": os.environ.get("BTC_SAFE_WALLET_PUBLIC_KEY"),
+                "LTC": os.environ.get("LTC_SAFE_WALLET_PUBLIC_KEY"),
             }
 
             return safe_wallets.get(blockchain_name)

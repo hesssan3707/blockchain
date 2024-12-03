@@ -15,6 +15,8 @@ class Transaction(BaseModel):
         ("deposit", "Deposit"),
         ("network_fee", "Network_fee"),
         ("balance_collector", "Balance_collector"),
+        ("swap_withdrawal", "Swap_Withdrawal"),
+        ("swap_deposit", "Swap_Deposit"),
     ]
     STATUS_CHOICES = [
         ("waiting", "Waiting"),
