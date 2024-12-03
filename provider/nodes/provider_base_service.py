@@ -125,6 +125,9 @@ class ProviderBaseService(ABC):
 
     def get_wallet_with_public_key(self, public_key: str, blockchain_name: str):
         try:
+            print("*")
+            print(public_key)
+            print(blockchain_name)
             Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
             return Wallet.objects.get(
             public_key=public_key, blockchain__name=blockchain_name
