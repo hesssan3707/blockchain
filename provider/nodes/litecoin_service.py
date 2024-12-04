@@ -176,7 +176,7 @@ class LitecoinService(ProviderBaseService):
     def calculate_network_fee(self, amount):
         fee_per_byte = self.get_current_fee_per_byte()  # Implement this method
         transaction_size = self.estimate_transaction_size(
-            inputs=1, outputs=2
+            num_inputs=5, num_outputs=2
         )  # Adjust inputs/outputs as needed
         fee = fee_per_byte * transaction_size
         fee_in_ltc = fee / 10**8
