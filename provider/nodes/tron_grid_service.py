@@ -19,7 +19,7 @@ import json
 from django.db import IntegrityError
 from tronpy.keys import to_base58check_address
 from tronpy.abi import tron_abi
-
+import time
 
 class TronGridService(ProviderBaseService):
     TRON_FEE_WALLET = {
@@ -323,13 +323,24 @@ class TronGridService(ProviderBaseService):
         return json.dumps(batch_payload)
 
     def fetch_blocks_data(self):
-        batch_payload = self.create_batch_request()
-        response = requests.post(
-            "https://api.trongrid.io/jsonrpc",
-            data=batch_payload,
-            headers={"Content-Type": "application/json"},
-        )
-        return response.json()
+        block_num = self.tron.get_latest_block_number()
+        results = []
+
+        for block_number in range(block_num - 20, block_num):
+            payload = {
+                "jsonrpc": "2.0",
+                "method": "eth_getBlockByNumber",
+                "params": [hex(block_number), True],
+                "id": block_number,
+            }
+            response = requests.post(
+                "https://api.shasta.trongrid.io/jsonrpc",
+                data=json.dumps(payload),
+                headers={"Content-Type": "application/json"},
+            )
+            results.append(response.json())
+            time.sleep(2)
+        return results
 
     def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
