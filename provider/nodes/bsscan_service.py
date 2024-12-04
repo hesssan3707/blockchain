@@ -1,4 +1,4 @@
-from .provider_base_service import ProviderBaseService
+from provider.nodes.provider_base_service import ProviderBaseService
 from provider.enums import BlockchainName
 from web3 import Web3
 import json
@@ -182,7 +182,11 @@ class BsscanService(ProviderBaseService):
 
             except:
                 return None, None, None
-            _, func_params = contract.decode_function_input(tx["input"])
+            try:
+                _, func_params = contract.decode_function_input(tx["input"])
+            except ValueError as e:
+                return None, None, None
+
             to_address = func_params["recipient"]
             from_address = tx["from"]
             value_in_ether = self.web3.from_wei(func_params["amount"], "ether")
