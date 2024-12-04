@@ -14,8 +14,8 @@ from django.db import IntegrityError
 
 class BsscanService(ProviderBaseService):
     BSC_FEE_WALLET = {
-        "address": os.environ.get("BSC_WITHDRAWAL_PUBLIC_KEY"),
-        "private_key": os.environ.get("BSC_WITHDRAWAL_PRIVATE_KEY"),
+        "address": os.environ.get("BSC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+        "private_key": os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
     }
 
     def __init__(self):
@@ -68,11 +68,6 @@ class BsscanService(ProviderBaseService):
         transaction_hash=None,
         user=None,
     ):
-        private_key = (
-            self.get_wallet_with_public_key(sender_address, "BSC").private_key
-            if not private_key
-            else private_key
-        )
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
 
@@ -661,9 +656,7 @@ class BsscanService(ProviderBaseService):
                     amount,
                 )
 
-            private_key = self.get_wallet_with_public_key(
-                sender_address, "BSC"
-            ).private_key
+            private_key = os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY")
 
             signed_transaction = self.sign_transaction(transaction_dict, private_key)
             transaction_hash = self.send_raw_transaction(

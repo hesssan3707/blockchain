@@ -75,17 +75,13 @@ class BitcoinService(ProviderBaseService):
         sender_address,
         recipient_address,
         amount,
-        token_symbol=None,
+        token_symbol="BTC",
         tx_type="withdrawal",
         private_key=None,
         sync_transaction=False,
         transaction_hash=None,
+        user=None,
     ):
-        private_key = (
-            self.get_wallet_with_public_key(sender_address, "BTC").private_key
-            if not private_key
-            else private_key
-        )
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         try:
@@ -103,14 +99,14 @@ class BitcoinService(ProviderBaseService):
             wallet=wallet,
             value=amount,
             type=tx_type,
-            user=wallet.user,
+            user=user or wallet.user,
             status="waiting",
             external_wallet=recipient_address,
             transaction_hash=transaction_hash,
         )
         if sync_transaction is True:
             hash = self._create_transaction(
-                wallet,
+                sender_address,
                 recipient_address,
                 amount,
                 token_symbol,
@@ -141,59 +137,65 @@ class BitcoinService(ProviderBaseService):
     def set_private_key(private_key):
         return PrivateKey(bytes.fromhex(private_key))
 
-    def build_transaction(self, sender_wallet, recipient_wallet, amount, tx_type):
-        if amount <= 0.00000546:
-            raise ValueError("Invalid amount")
+    def build_transaction(self, sender_address, recipient_wallet, amount, tx_type):
+        try:
+            if amount <= 0.00000546:
+                raise ValueError("Invalid amount")
 
-        # Convert amount to satoshis
-        amount_in_satoshis = int(amount * 1e8)
+            # Convert amount to satoshis
+            amount_in_satoshis = int(amount * 1e8)
 
-        # Get unspent transactions (UTXOs)
-        unspent_transactions = self.get_unspent_transactions(sender_wallet.public_key)
+            # Get unspent transactions (UTXOs)
+            unspent_transactions = self.get_unspent_transactions(sender_address)
 
-        # Calculate fee rate and estimated transaction size
-        fee_rate = self.get_current_fee_rate()
-        tx_size = self.estimate_tx_size(
-            len(unspent_transactions), 2
-        )  # Assuming 2 outputs
-        fee = self.calculate_fee(fee_rate, tx_size)  # Fee in satoshis
+            # Calculate fee rate and estimated transaction size
+            fee_rate = self.get_current_fee_rate()
+            tx_size = self.estimate_tx_size(
+                len(unspent_transactions), 2
+            )  # Assuming 2 outputs
+            fee = self.calculate_fee(fee_rate, tx_size)  # Fee in satoshis
 
-        if tx_type == "balance_collector":
-            amount_to_send = amount_in_satoshis - fee
-            if amount_to_send <= 0:
-                raise ValueError(
-                    "Amount after fee deduction must be greater than zero."
-                )
-        else:
-            amount_to_send = amount_in_satoshis
+            if tx_type == "balance_collector":
+                amount_to_send = amount_in_satoshis - fee
+                if amount_to_send <= 0:
+                    raise ValueError(
+                        "Amount after fee deduction must be greater than zero."
+                    )
+            else:
+                amount_to_send = amount_in_satoshis
 
-        total_unspent_value = sum([utxo.coin_value for utxo in unspent_transactions])
-        total_required = amount_to_send + fee
-        if total_unspent_value < total_required:
-            raise ValueError("Insufficient funds to cover the amount and fee.")
+            total_unspent_value = sum(
+                [utxo.coin_value for utxo in unspent_transactions]
+            )
+            total_required = amount_to_send + fee
+            if total_unspent_value < total_required:
+                raise ValueError("Insufficient funds to cover the amount and fee.")
 
-        change_amount = total_unspent_value - total_required
+            change_amount = total_unspent_value - total_required
 
-        # Prepare transaction outputs
-        req_output_transactions = [(recipient_wallet, amount_to_send)]
+            # Prepare transaction outputs
+            req_output_transactions = [(recipient_wallet, amount_to_send)]
 
-        # Add change output if necessary
-        dust_threshold = 546  # Satoshis
-        if change_amount > dust_threshold:
-            req_output_transactions.append((sender_wallet.public_key, change_amount))
-        else:
-            # Add the small change to the fee to avoid dust output
-            fee += change_amount
-            change_amount = 0
-
-        # Create and sign the transaction
-        tx = create_signed_tx(
-            btc_network,
-            unspent_transactions,
-            req_output_transactions,
-            [sender_wallet.private_key],
-        )
-        return tx
+            # Add change output if necessary
+            dust_threshold = 546  # Satoshis
+            if change_amount > dust_threshold:
+                req_output_transactions.append((sender_address, change_amount))
+            else:
+                # Add the small change to the fee to avoid dust output
+                fee += change_amount
+                change_amount = 0
+            private_key = os.environ.get("BTC_SMALL_WITHDRAWAL_PRIVATE_KEY")
+            # Create and sign the transaction
+            tx = create_signed_tx(
+                btc_network,
+                unspent_transactions,
+                req_output_transactions,
+                [private_key],
+            )
+            transaction_hash = self.broadcast_transaction(tx)
+            return True, transaction_hash
+        except Exception as e:
+            return False, e
 
     def get_unspent_transactions(self, wallet_address):
         spendables = []
@@ -258,13 +260,10 @@ class BitcoinService(ProviderBaseService):
         tx_type="withdrawal",
     ):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-        sender_wallet = Wallet.objects.get(public_key=sender_address.public_key)
 
-        transaction = self.build_transaction(
-            sender_wallet, recipient_address, amount, tx_type
+        return self.build_transaction(
+            sender_address, recipient_address, amount, tx_type
         )
-        transaction_hash = self.broadcast_transaction(transaction)
-        return transaction_hash
 
     def get_latest_block_number(self):
         url = "https://bitcoin-rpc.publicnode.com"

@@ -52,6 +52,7 @@ class TransactionAdmin(admin.ModelAdmin):
         "type",
         "status",
         "external_wallet",
+        "description",
     )
     readonly_fields = (
         "uuid",

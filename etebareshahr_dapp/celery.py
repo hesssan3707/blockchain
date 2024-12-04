@@ -11,8 +11,8 @@ from celery.schedules import crontab
 # setup()
 
 app = Celery('etebareshahr_dapp')
-# app.conf.enable_utc = False
-# app.config_from_object(settings, namespace='CELERY')
+app.conf.enable_utc = False
+app.config_from_object(settings, namespace='CELERY')
 
 # app.autodiscover_tasks(
 #     [
@@ -101,4 +101,4 @@ app.conf.beat_schedule = {
     # },
 }
 
-# app.conf.timezone = 'UTC'
+app.conf.timezone = 'UTC'

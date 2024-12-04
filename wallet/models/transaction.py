@@ -27,7 +27,9 @@ class Transaction(BaseModel):
     uuid = models.UUIDField(default=uuid.uuid4, editable=False, blank=True, null=True)
     currency = models.ForeignKey(Currency, on_delete=models.CASCADE)
     blockchain = models.ForeignKey(Blockchain, on_delete=models.CASCADE)
-    wallet = models.ForeignKey("wallet.Wallet", on_delete=models.CASCADE)
+    wallet = models.ForeignKey(
+        "wallet.Wallet", on_delete=models.CASCADE, null=True, blank=True
+    )
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     transaction_hash = models.CharField(
         max_length=100, db_index=True, null=True, blank=True

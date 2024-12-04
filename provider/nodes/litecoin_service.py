@@ -101,17 +101,13 @@ class LitecoinService(ProviderBaseService):
         sender_address,
         recipient_address,
         amount,
-        token_symbol=None,
+        token_symbol="LTC",
         tx_type="withdrawal",
         private_key=None,
         sync_transaction=False,
         transaction_hash=None,
+        user=None,
     ):
-        private_key = (
-            self.get_wallet_with_public_key(sender_address, "LTC").private_key
-            if not private_key
-            else private_key
-        )
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         try:
@@ -129,7 +125,7 @@ class LitecoinService(ProviderBaseService):
             wallet=wallet,
             value=amount,
             type=tx_type,
-            user=wallet.user,
+            user=user or wallet.user,
             status="waiting",
             external_wallet=recipient_address,
             transaction_hash=transaction_hash,
@@ -176,10 +172,11 @@ class LitecoinService(ProviderBaseService):
         fee_in_ltc = fee / 10**8
         return fee_in_ltc
 
-    def build_transaction(self, sender_wallet, recipient_wallet, amount, fee):
+    def build_transaction(self, sender_address, recipient_wallet, amount, fee):
+        private_key = os.environ.get("LTC_SMALL_WITHDRAWAL_PRIVATE_KEY")
         amount_in_satoshis = int(amount * 10**8)
         fee_in_satoshis = fee
-        unspent_transactions = self.get_unspent_transactions(sender_wallet.public_key)
+        unspent_transactions = self.get_unspent_transactions(sender_address)
         total_unspent_value = sum([utxo.coin_value for utxo in unspent_transactions])
         total_required = amount_in_satoshis + fee_in_satoshis
 
@@ -190,13 +187,13 @@ class LitecoinService(ProviderBaseService):
         change_amount = total_unspent_value - total_required
         req_output_transactions = [(recipient_wallet, amount_in_satoshis)]
         if change_amount > 0:
-            req_output_transactions.append((sender_wallet.public_key, change_amount))
+            req_output_transactions.append((sender_address, change_amount))
 
         tx = create_signed_tx(
             ltc_network,
             unspent_transactions,
             req_output_transactions,
-            [sender_wallet.private_key],
+            [private_key],
         )
         return tx
 
@@ -245,37 +242,24 @@ class LitecoinService(ProviderBaseService):
         token_symbol="LTC",
         tx_type="withdrawal",
     ):
-        Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
-        blockchain = Blockchain.objects.get(name="LTC")
-        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-        currency = Currency.objects.get(symbol=token_symbol, blockchain=blockchain)
-        sender_wallet = Wallet.objects.get(public_key=sender_address)
-        fee = 100000
-        if tx_type == "balance_collector":
-            fee = self.calculate_network_fee(amount)
-            amount_to_send = amount - fee
-            if amount_to_send <= 0:
-                raise ValueError(
-                    "Amount after fee deduction must be greater than zero."
-                )
-        else:
-            amount_to_send = amount
-        transaction = self.build_transaction(
-            sender_wallet, recipient_address, amount_to_send, fee
-        )
-        transaction_hash = self.broadcast_transaction(transaction)
-        Transaction.objects.create(
-            currency=currency,
-            blockchain=blockchain,
-            wallet=sender_wallet,
-            transaction_hash=transaction_hash["tx"]["hash"],
-            value=amount,
-            type=tx_type,
-            user=sender_wallet.user,
-            status="waiting",
-            external_wallet=recipient_address,
-        )
-        return transaction_hash
+        try:
+            fee = 100000
+            if tx_type == "balance_collector":
+                fee = self.calculate_network_fee(amount)
+                amount_to_send = amount - fee
+                if amount_to_send <= 0:
+                    raise ValueError(
+                        "Amount after fee deduction must be greater than zero."
+                    )
+            else:
+                amount_to_send = amount
+            transaction = self.build_transaction(
+                sender_address, recipient_address, amount_to_send, fee
+            )
+            transaction_hash = self.broadcast_transaction(transaction)
+            return True, transaction_hash
+        except Exception as e:
+            return False, e
 
     def get_latest_block_number(self):
         payload = json.dumps(
