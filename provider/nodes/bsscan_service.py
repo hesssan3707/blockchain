@@ -82,6 +82,7 @@ class BsscanService(ProviderBaseService):
             wallet = None
 
         transaction = Transaction.objects.create(
+            id=uuid.uuid4,
             currency=currency,
             blockchain=blockchain,
             wallet=wallet,
