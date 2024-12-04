@@ -254,7 +254,10 @@ class LitecoinService(ProviderBaseService):
             else:
                 amount_to_send = amount
             transaction = self.build_transaction(
-                sender_address, recipient_address, amount_to_send, fee
+                sender_address,
+                recipient_address,
+                amount_to_send,
+                self.calculate_network_fee(amount),
             )
             transaction_hash = self.broadcast_transaction(transaction)
             return True, transaction_hash
