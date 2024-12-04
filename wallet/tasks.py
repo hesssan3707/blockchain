@@ -104,10 +104,10 @@ def withdrawal(
         transaction_object = provider.create_transaction(
             main_wallet, recipient_address, final_amount, currency_symbol, user=user
         )
-    transaction_object.id = id
+    transaction_object.transaction_id = id
     transaction_object.save()
     create_withdraw_transaction_task(transaction_object.id)
-    return transaction_object.id
+    return transaction_object.transaction_id
 
 
 def swap(
