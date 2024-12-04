@@ -131,7 +131,7 @@ class TransactionView(APIView):
         #     )
         # else:
         tx_id = withdrawal(
-            data["transaction_id"],
+            int(data["transaction_id"]),
             data["wallet_address"],
             data["amount"],
             data["blockchain_name"],
