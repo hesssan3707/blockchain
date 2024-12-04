@@ -163,6 +163,16 @@ class LitecoinService(ProviderBaseService):
     def set_private_key(private_key):
         return PrivateKey(bytes.fromhex(private_key))
 
+    def get_current_fee_per_byte(self):
+        response = requests.get("https://api.blockcypher.com/v1/ltc/main")
+        data = response.json()
+        fee_per_kb = data.get("medium_fee_per_kb", 100000)
+        fee_per_byte = fee_per_kb / 1024
+        return fee_per_byte
+
+    def estimate_transaction_size(self, num_inputs, num_outputs):
+        return num_inputs * 180 + num_outputs * 34 + 10
+
     def calculate_network_fee(self, amount):
         fee_per_byte = self.get_current_fee_per_byte()  # Implement this method
         transaction_size = self.estimate_transaction_size(
