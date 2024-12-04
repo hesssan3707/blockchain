@@ -212,15 +212,9 @@ class TransactionListView(APIView):
             )
         except User.DoesNotExist:
             return self.user_not_found_response()
-
-        try:
-            blockchain = Blockchain.objects.get(name=blockchain_name)
-            user_wallets = user.wallet_set.filter(blockchain=blockchain)
-            user_transactions = Transaction.objects.filter(user__in=user_wallets)
-        except Blockchain.DoesNotExist:
-            user_transactions = Transaction.objects.filter(
-                wallet__in=user.wallet_set.all()
-            )
+        user_transactions = Transaction.objects.filter(user=user)
+        if blockchain_name:
+            user_transactions.filter(blockchain__name=blockchain_name)
 
         serializer = TransactionSerializer(user_transactions, many=True)
         return Response(
