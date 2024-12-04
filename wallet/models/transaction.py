@@ -23,7 +23,7 @@ class Transaction(BaseModel):
         ("success", "Success"),
         ("failed", "Failed"),
     ]
-
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     uuid = models.UUIDField(default=uuid.uuid4, editable=False, blank=True, null=True)
     currency = models.ForeignKey(Currency, on_delete=models.CASCADE)
     blockchain = models.ForeignKey(Blockchain, on_delete=models.CASCADE)
