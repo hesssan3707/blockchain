@@ -214,7 +214,9 @@ class TransactionListView(APIView):
             return self.user_not_found_response()
         user_transactions = Transaction.objects.filter(user=user)
         if blockchain_name:
-            user_transactions.filter(blockchain__name=blockchain_name)
+            user_transactions = user_transactions.filter(
+                blockchain__name=blockchain_name
+            )
 
         serializer = TransactionSerializer(user_transactions, many=True)
         return Response(
