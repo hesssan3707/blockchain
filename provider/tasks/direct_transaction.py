@@ -41,7 +41,7 @@ def create_transaction_with_private_key(
         raise self.retry(exc=exception)
 
 
-# @shared_task()
+@shared_task()
 def create_withdraw_transaction_task(transaction_id):
     Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
     transaction = Transaction.objects.get(id=transaction_id)

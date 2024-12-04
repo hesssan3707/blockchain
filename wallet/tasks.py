@@ -106,7 +106,7 @@ def withdrawal(
         )
     transaction_object.id = id
     transaction_object.save()
-    create_withdraw_transaction_task(transaction_object.id)
+    create_withdraw_transaction_task.delay(transaction_object.id)
     return transaction_object.id
 
 
