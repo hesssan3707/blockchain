@@ -325,7 +325,7 @@ class TronGridService(ProviderBaseService):
     def fetch_blocks_data(self):
         batch_payload = self.create_batch_request()
         response = requests.post(
-            "https://rpc.ankr.com/tron_jsonrpc",
+            "https://api.trongrid.io/jsonrpc",
             data=batch_payload,
             headers={"Content-Type": "application/json"},
         )
