@@ -89,6 +89,7 @@ class TransactionSerializer(serializers.ModelSerializer):
             "currency_name",
             "blockchain_id",
             "blockchain_name",
+            "transaction_id",
         ]
 
     def get_currency_name(self, obj):

@@ -153,7 +153,7 @@ class TransactionView(APIView):
             return Response(
                 {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
             )
-        transactions = Transaction.objects.filter(id__in=ids)
+        transactions = Transaction.objects.filter(transaction_id__in=ids)
 
         if not transactions.exists():
             return Response(
@@ -216,7 +216,7 @@ class TransactionListView(APIView):
         try:
             blockchain = Blockchain.objects.get(name=blockchain_name)
             user_wallets = user.wallet_set.filter(blockchain=blockchain)
-            user_transactions = Transaction.objects.filter(wallet__in=user_wallets)
+            user_transactions = Transaction.objects.filter(user__in=user_wallets)
         except Blockchain.DoesNotExist:
             user_transactions = Transaction.objects.filter(
                 wallet__in=user.wallet_set.all()
