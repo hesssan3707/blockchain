@@ -11,6 +11,7 @@ from django.apps import apps
 import os
 from django.db.models import F
 from django.db import IntegrityError
+import uuid
 
 class BsscanService(ProviderBaseService):
     BSC_FEE_WALLET = {
@@ -81,6 +82,7 @@ class BsscanService(ProviderBaseService):
             wallet = None
 
         transaction = Transaction.objects.create(
+            id=uuid.uuid4,
             currency=currency,
             blockchain=blockchain,
             wallet=wallet,
