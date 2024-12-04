@@ -62,19 +62,27 @@ class RippleService(ProviderBaseService):
 
     def create_transaction(
         self,
-        sender_wallet,
+        sender_address,
         recipient_address,
         amount,
-        token_symbol=None,
+        token_symbol="XRP",
         tx_type="withdrawal",
         memo=None,
         private_key=None,
         sync_transaction=False,
         transaction_hash=None,
+        user=None,
     ):
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         blockchain = Blockchain.objects.get(name="XRP")
         currency = Currency.objects.get(symbol=token_symbol, blockchain=blockchain)
+        try:
+            Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
+            sender_wallet = Wallet.objects.get(
+                public_key=sender_address, blockchain=blockchain
+            )
+        except Exception:
+            sender_wallet = None
 
         transaction = Transaction.objects.create(
             currency=currency,
@@ -82,7 +90,7 @@ class RippleService(ProviderBaseService):
             wallet=sender_wallet,
             value=amount,
             type=tx_type,
-            user=sender_wallet.user,
+            user=user or sender_wallet.user,
             status="waiting",
             external_wallet=recipient_address,
             transaction_hash=transaction_hash,
@@ -177,30 +185,26 @@ class RippleService(ProviderBaseService):
         tx_type="withdrawal",
         memo=None,
     ):
-        sender_wallet_secret = os.environ.get("XRP_MAIN_WALLET_SEED")
-
-        sender_wallet = XRPLWallet.from_secret(sender_wallet_secret)
-        current_validated_ledger = get_latest_validated_ledger_sequence(self.client)
-        payment_txn = Payment(
-            account=sender_wallet.classic_address,
-            destination=recipient_address,
-            amount=xrp_to_drops(amount),
-            last_ledger_sequence=current_validated_ledger + 20,
-            sequence=get_next_valid_seq_number(sender_wallet.address, self.client),
-            fee="10",
-            destination_tag=memo,
-        )
-
+        sender_wallet_secret = os.environ.get("XRP_SMALL_WITHDRAWAL_SEED")
         try:
+            sender_wallet = XRPLWallet.from_secret(sender_wallet_secret)
+            current_validated_ledger = get_latest_validated_ledger_sequence(self.client)
+            payment_txn = Payment(
+                account=sender_wallet.classic_address,
+                destination=recipient_address,
+                amount=xrp_to_drops(amount),
+                last_ledger_sequence=current_validated_ledger + 20,
+                sequence=get_next_valid_seq_number(sender_wallet.address, self.client),
+                fee="10",
+                destination_tag=memo,
+            )
+
             tx_payment_signed = sign(payment_txn, sender_wallet)
             tx_response = submit_and_wait(tx_payment_signed, self.client)
             result = tx_response.result
-            print(f"Transaction result: {result['meta']['TransactionResult']}")
-            print(f"Transaction hash: {result['hash']}")
-            return result["hash"]
+            return True, result["hash"]
         except Exception as e:
-            print(f"An error occurred while sending payment: {e}")
-            return None
+            return False, e
 
     def get_latest_block_number(self):
         from xrpl.models.requests import Ledger

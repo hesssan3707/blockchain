@@ -23,14 +23,14 @@ from tronpy.abi import tron_abi
 
 class TronGridService(ProviderBaseService):
     TRON_FEE_WALLET = {
-        "address": os.environ.get("TRON_WITHDRAWAL_PUBLIC_KEY"),
-        "private_key": os.environ.get("TRON_WITHDRAWAL_PRIVATE_KEY"),
+        "address": os.environ.get("TRON_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+        "private_key": os.environ.get("TRON_SMALL_WITHDRAWAL_PRIVATE_KEY"),
     }
     def __init__(self):
         super().__init__()
         self.provider = self.get_provider_by_name(self.provider_names.TRON_GRID.value)
         self.blockchain_name = BlockchainName
-        self.tron = Tron(HTTPProvider(api_key=self.provider.api_key))
+        self.tron = Tron(network="mainnet")
 
     def get_base_url(self):
         return self.provider.url
@@ -149,7 +149,7 @@ class TronGridService(ProviderBaseService):
 
         if transaction_data["symbol"] != "TRX":
             self._create_transaction(
-                os.environ.get("TRON_WITHDRAWAL_PUBLIC_KEY"),
+                os.environ.get("TRON_SMALL_WITHDRAWAL_PUBLIC_KEY"),
                 transaction_data["sender_address"],
                 self.calculate_transaction_fee(transaction_data),
                 "TRX",
@@ -178,11 +178,6 @@ class TronGridService(ProviderBaseService):
         transaction_hash=None,
         user=None,
     ):
-        private_key = (
-            self.get_wallet_with_public_key(sender_address, "TRON").private_key
-            if not private_key
-            else private_key
-        )
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         try:
@@ -434,35 +429,36 @@ class TronGridService(ProviderBaseService):
         token_symbol="TRX",
         tx_type="withdrawal",
     ):
-        private_key = self.get_wallet_with_public_key(
-            sender_address, "TRON"
-        ).private_key
-        private_key = self.set_private_key(private_key)
-        fee = self.transaction_fee_process(
-            {
-                "sender_address": sender_address,
-                "recipient_address": recipient_address,
-                "amount": amount,
-                "symbol": token_symbol,
-                "private_key": private_key,
-            }
-        )
-        if tx_type == "balance_collector":
-            amount -= fee
-            if amount <= 0:
-                raise ValueError("Insufficient balance to cover the fee.")
-        if token_symbol != "TRX":
+        try:
+            private_key = os.environ.get("TRON_SMALL_WITHDRAWAL_PRIVATE_KEY")
+            private_key = self.set_private_key(private_key)
+            # fee = self.transaction_fee_process(
+            #     {
+            #         "sender_address": sender_address,
+            #         "recipient_address": recipient_address,
+            #         "amount": amount,
+            #         "symbol": token_symbol,
+            #         "private_key": private_key,
+            #     }
+            # )
+            # if tx_type == "balance_collector":
+            #     amount -= fee
+            #     if amount <= 0:
+            #         raise ValueError("Insufficient balance to cover the fee.")
+            if token_symbol != "TRX":
 
-            contract = self.get_token_contract(token_symbol)
-            transaction = self.build_token_transaction(
-                recipient_address, amount, contract, private_key
-            )
+                contract = self.get_token_contract(token_symbol)
+                transaction = self.build_token_transaction(
+                    recipient_address, amount, contract, private_key
+                )
 
-        else:
-            transaction = self.build_transaction(
-                sender_address, recipient_address, amount
-            )
+            else:
+                transaction = self.build_transaction(
+                    sender_address, recipient_address, amount
+                )
 
-        signed_transaction = self.sign_transaction(transaction, private_key)
-        transaction_hash = self.broadcast_transaction(signed_transaction)
-        return transaction_hash
+            signed_transaction = self.sign_transaction(transaction, private_key)
+            transaction_hash = self.broadcast_transaction(signed_transaction)
+            return True, transaction_hash
+        except Exception as e:
+            return False, e

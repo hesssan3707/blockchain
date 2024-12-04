@@ -83,6 +83,7 @@ def withdrawal(
     agreed_fee: float,
     memo=None,
 ):
+    user = get_user(user_identifier)
     final_amount = amount - agreed_fee
     Currency = apps.get_model(app_label="user", model_name="Currency")
     provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
@@ -97,14 +98,15 @@ def withdrawal(
             final_amount,
             currency_symbol,
             memo=memo,
+            user=user,
         )
     else:
         transaction_object = provider.create_transaction(
-                main_wallet, recipient_address, final_amount, currency_symbol
-            )
+            main_wallet, recipient_address, final_amount, currency_symbol, user=user
+        )
     transaction_object.id = id
     transaction_object.save()
-    create_withdraw_transaction_task.delay(transaction_object.id)
+    create_withdraw_transaction_task(transaction_object.id)
     return transaction_object.id
 
 

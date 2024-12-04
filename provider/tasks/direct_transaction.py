@@ -3,7 +3,7 @@ import logging
 from celery import shared_task
 from django.apps import apps
 from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
-
+from wallet.utils import get_withdrawal_wallet
 
 @shared_task(bind=True, max_retries=3)
 def create_transaction_with_private_key(
@@ -41,32 +41,39 @@ def create_transaction_with_private_key(
         raise self.retry(exc=exception)
 
 
-@shared_task()
+# @shared_task()
 def create_withdraw_transaction_task(transaction_id):
     Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
     transaction = Transaction.objects.get(id=transaction_id)
+    main_wallet = get_withdrawal_wallet(
+        transaction.blockchain.name, transaction.value
+    ).get("public_key")
     if transaction.currency.symbol == "XRP":
         transaction_hash = (
             ThirdPartyProviderFactory()
             .create_third_party_service(transaction.blockchain.name)
             ._create_transaction(
-                transaction.wallet.public_key,
+                main_wallet,
                 transaction.external_wallet,
                 transaction.value,
                 memo=transaction.memo,
             )
         )
     else:
-        transaction_hash = (
+        status, transaction_hash = (
             ThirdPartyProviderFactory()
             .create_third_party_service(transaction.blockchain.name)
             ._create_transaction(
-                transaction.wallet.public_key,
+                main_wallet,
                 transaction.external_wallet,
                 transaction.value,
                 transaction.currency.symbol,
             )
         )
-    transaction.transaction_hash = transaction_hash
+    if status:
+        transaction.transaction_hash = transaction_hash
+    else:
+        transaction.description = transaction_hash
+        transaction.status = "failed"
     transaction.save()
     return transaction_hash

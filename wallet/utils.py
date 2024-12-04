@@ -18,8 +18,8 @@ ETH_SAFE_WALLET = os.environ.get("ETH_SAFE_WALLET_PUBLIC_KEY")
 TRON_SAFE_WALLET = ""
 
 BSC_FEE_WALLET = {
-    "address": os.environ.get("BSC_WITHDRAWAL_PUBLIC_KEY"),
-    "private_key": os.environ.get("BSC_WITHDRAWAL_PRIVATE_KEY"),
+    "address": os.environ.get("BSC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+    "private_key": os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
 }
 ETH_FEE_WALLET = {
     "address": os.environ.get("ETH_WITHDRAWAL_PUBLIC_KEY"),
