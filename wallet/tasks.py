@@ -19,6 +19,9 @@ from django.apps import apps
 from utils import ErrorResponse
 from provider.tasks.direct_transaction import create_withdraw_transaction_task
 from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactory
+from django.db.models import Min, Max
+from django.utils import timezone
+from datetime import timedelta
 
 
 def process_safe_wallet_fee(blockchain_name):
@@ -133,3 +136,36 @@ def swap(
             user_identifier, amount, blockchain_name, currency_source, currency_dest
         )
         return transaction_object.uuid
+
+
+@shared_task()
+def check_and_fetch_missing_blocks():
+    BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
+    Blockchain = apps.get_model(app_label="user", model_name="Blockchain")
+
+    blockchains = Blockchain.objects.all()
+
+    for blockchain in blockchains:
+        block_numbers_qs = BlockHistory.objects.filter(blockchain=blockchain)
+
+        if not block_numbers_qs.exists():
+            continue
+
+        min_block = block_numbers_qs.aggregate(Min("number"))["number__min"]
+        max_block = block_numbers_qs.aggregate(Max("number"))["number__max"]
+
+        full_block_range = set(range(min_block, max_block + 1))
+
+        existing_blocks = set(block_numbers_qs.values_list("number", flat=True))
+
+        missing_blocks = full_block_range - existing_blocks
+        if missing_blocks:
+            ThirdPartyProviderFactory().create_third_party_service(
+                blockchain.name
+            ).check_block_data(missing_blocks)
+
+        # Delete old block records (e.g., older than 1 days)
+        cutoff_date = timezone.now() - timedelta(days=1)
+        BlockHistory.objects.filter(
+            blockchain=blockchain, created_at__lt=cutoff_date
+        ).delete()

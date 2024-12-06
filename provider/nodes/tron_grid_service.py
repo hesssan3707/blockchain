@@ -305,10 +305,23 @@ class TronGridService(ProviderBaseService):
     def create_wallet(self):
         pass
 
-
-    def create_batch_request(self):
+    def create_batch_request(self, block_nmbers=None):
         batch_payload = []
-        block_num = self.tron.get_latest_block_number()
+        if block_nmbers:
+            # for get missing blocks
+            for block_number in block_nmbers:
+                batch_payload.append(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "eth_getBlockByNumber",
+                        "params": [hex(block_number), True],
+                        "id": block_number,
+                    }
+                )
+            return json.dumps(batch_payload)
+
+        info = requests.get("https://api.trongrid.io/wallet/getnodeinfo").json()
+        block_num = int(info["block"].split(",ID:", 1)[0].replace("Num:", "", 1))
         number = 0
         for block_number in range(block_num - 20, block_num):
             batch_payload.append(
@@ -322,25 +335,29 @@ class TronGridService(ProviderBaseService):
 
         return json.dumps(batch_payload)
 
-    def fetch_blocks_data(self):
-        block_num = self.tron.get_latest_block_number()
-        results = []
-
-        for block_number in range(block_num - 20, block_num):
-            payload = {
-                "jsonrpc": "2.0",
-                "method": "eth_getBlockByNumber",
-                "params": [hex(block_number), True],
-                "id": block_number,
-            }
+    def fetch_missing_blocks_data(self, blocks):
+        block_list = sorted(blocks)
+        response_data = []
+        for i in range(0, len(blocks), 100):
+            chunk = block_list[i : i + 100]
+            batch_payload = self.create_batch_request(chunk)
             response = requests.post(
-                "https://api.shasta.trongrid.io/jsonrpc",
-                data=json.dumps(payload),
+                "https://api.trongrid.io/jsonrpc",
+                data=batch_payload,
                 headers={"Content-Type": "application/json"},
             )
-            results.append(response.json())
-            time.sleep(2)
-        return results
+            response_data.extend(response.json())
+        return response_data
+
+    def fetch_blocks_data(self):
+        batch_payload = self.create_batch_request()
+        response = requests.post(
+            "https://api.trongrid.io/jsonrpc",
+            data=batch_payload,
+            headers={"Content-Type": "application/json"},
+        )
+        return response.json()
+
 
     def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
@@ -393,7 +410,10 @@ class TronGridService(ProviderBaseService):
                 pass
         return None, None, None
 
-    def check_block_data(self):
+    def check_block_data(self, missing_blocks=None):
+        transactions_to_create = []
+        transactions_to_update = []
+        block_histories_to_create = []
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
@@ -401,8 +421,14 @@ class TronGridService(ProviderBaseService):
         wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
             "public_key", flat=True
         )
-        blocks_data = self.fetch_blocks_data()
+        if missing_blocks:
+            blocks_data = self.fetch_missing_blocks_data(missing_blocks)
+        else:
+            blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
+            block_histories_to_create.append(
+                BlockHistory(number=block["id"], blockchain=blockchain)
+            )
             for tx in block["result"]["transactions"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
                     blockchain, tx, wallet_list
@@ -411,26 +437,35 @@ class TronGridService(ProviderBaseService):
                     if not Transaction.objects.filter(
                         transaction_hash=tx["hash"][2:]
                     ).exists():
-                        Transaction.objects.create(
-                            currency=currency,
-                            blockchain=blockchain,
-                            user=wallet.user,
-                            wallet=wallet,
-                            transaction_hash=tx["hash"][2:],
-                            value=amount,
-                            type="deposit",
-                            status="success",
-                            external_wallet=to_base58check_address(tx["from"]),
+                        transactions_to_create.append(
+                            Transaction(
+                                currency=currency,
+                                blockchain=blockchain,
+                                user=wallet.user,
+                                wallet=wallet,
+                                transaction_hash=tx["hash"][2:],
+                                value=amount,
+                                type="deposit",
+                                status="success",
+                                external_wallet=to_base58check_address(tx["from"]),
+                            )
                         )
                     else:
-                        Transaction.objects.filter(
-                            transaction_hash=tx["hash"][2:]
-                        ).update(status="success")
+                        transactions_to_update.append(tx["hash"][2:])
 
-            try:
-                BlockHistory.objects.create(number=block["id"], blockchain=blockchain)
-            except IntegrityError:
-                pass
+        try:
+            if transactions_to_create:
+                Transaction.objects.bulk_create(transactions_to_create)
+
+            if transactions_to_update:
+                Transaction.objects.filter(
+                    transaction_hash__in=transactions_to_update
+                ).update(status="success")
+            if block_histories_to_create:
+                BlockHistory.objects.bulk_create(block_histories_to_create)
+
+        except IntegrityError:
+            pass
 
     def _create_transaction(
         self,

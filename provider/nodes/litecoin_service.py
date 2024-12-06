@@ -185,7 +185,7 @@ class LitecoinService(ProviderBaseService):
     def build_transaction(self, sender_address, recipient_wallet, amount, fee):
         private_key = os.environ.get("LTC_SMALL_WITHDRAWAL_PRIVATE_KEY")
         amount_in_satoshis = int(amount * 10**8)
-        fee_in_satoshis = fee
+        fee_in_satoshis = int(fee * 10**8)
         unspent_transactions = self.get_unspent_transactions(sender_address)
         total_unspent_value = sum([utxo.coin_value for utxo in unspent_transactions])
         total_required = amount_in_satoshis + fee_in_satoshis
@@ -204,6 +204,7 @@ class LitecoinService(ProviderBaseService):
             unspent_transactions,
             req_output_transactions,
             [private_key],
+            fee=fee,
         )
         return tx
 
@@ -253,7 +254,7 @@ class LitecoinService(ProviderBaseService):
         tx_type="withdrawal",
     ):
         try:
-            fee = 100000
+            fee = self.calculate_network_fee(amount)
             if tx_type == "balance_collector":
                 fee = self.calculate_network_fee(amount)
                 amount_to_send = amount - fee
@@ -267,7 +268,7 @@ class LitecoinService(ProviderBaseService):
                 sender_address,
                 recipient_address,
                 amount_to_send,
-                self.calculate_network_fee(amount),
+                fee * 100_000_000,
             )
             transaction_hash = self.broadcast_transaction(transaction)
             return True, transaction_hash
@@ -294,8 +295,20 @@ class LitecoinService(ProviderBaseService):
 
         return int(result["result"])
 
-    def create_batch_request(self):
+    def create_batch_request(self, block_nmbers=None):
         batch_payload = []
+        if block_nmbers:
+            # for get missing blocks
+            for block_number in block_nmbers:
+                batch_payload.append(
+                    {
+                        "jsonrpc": "1.0",
+                        "method": "getblockhash",
+                        "params": [block_number],
+                        "id": block_number,
+                    }
+                )
+            return json.dumps(batch_payload)
         block_num = self.get_latest_block_number()
         for block_number in range(block_num - 5, block_num):
             batch_payload.append(
@@ -315,6 +328,33 @@ class LitecoinService(ProviderBaseService):
             headers={"Content-Type": "application/json"},
         )
         return response.json()
+
+    def fetch_missing_blocks_data(self, blocks):
+        block_list = sorted(blocks)
+        response_data = []
+        for i in range(0, len(blocks), 100):
+            chunk = block_list[i : i + 100]
+            batch_payload = self.create_batch_request(chunk)
+            blocks_hash = self.get_blocks_hash(batch_payload)
+            hash_list = [hash["result"] for hash in blocks_hash]
+            batch_payload = []
+            for hash in hash_list:
+                batch_payload.append(
+                    {
+                        "method": "getblock",
+                        "params": [hash, 2],
+                        "jsonrpc": "1.0",
+                        "id": hash,
+                    }
+                )
+
+            response = requests.post(
+                "https://go.getblock.io/d1c4959c9ba9443098ce8586ddb7c583",
+                json=batch_payload,
+                headers={"Content-Type": "application/json"},
+            )
+            response_data.extend(response.json())
+        return response_data
 
     def fetch_blocks_data(self):
         batch_payload = self.create_batch_request()
@@ -356,7 +396,11 @@ class LitecoinService(ProviderBaseService):
                     return currency, amount, wallet
         return None, None, None
 
-    def check_block_data(self):
+    def check_block_data(self, missing_blocks=None):
+        transactions_to_create = []
+        transactions_to_update = []
+        block_histories_to_create = []
+
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
@@ -364,8 +408,15 @@ class LitecoinService(ProviderBaseService):
         wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
             "public_key", flat=True
         )
-        blocks_data = self.fetch_blocks_data()
+        if missing_blocks:
+            blocks_data = self.fetch_missing_blocks_data(missing_blocks)
+        else:
+            blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
+            block_histories_to_create.append(
+                BlockHistory(number=block["result"]["height"], blockchain=blockchain)
+            )
+
             for tx in block["result"]["tx"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
                     blockchain, tx, wallet_list
@@ -374,27 +425,32 @@ class LitecoinService(ProviderBaseService):
                     if not Transaction.objects.filter(
                         transaction_hash=tx["txid"]
                     ).exists():
-                        Transaction.objects.create(
-                            currency=currency,
-                            blockchain=blockchain,
-                            wallet=wallet,
-                            user=wallet.user,
-                            transaction_hash=tx["txid"],
-                            value=amount,
-                            type="deposit",
-                            status="success",
+                        transactions_to_create.append(
+                            Transaction(
+                                currency=currency,
+                                blockchain=blockchain,
+                                wallet=wallet,
+                                user=wallet.user,
+                                transaction_hash=tx["txid"],
+                                value=amount,
+                                type="deposit",
+                                status="success",
+                            )
                         )
                     else:
-                        Transaction.objects.filter(transaction_hash=tx["txid"]).update(
-                            status="success"
-                        )
+                        transactions_to_update.append(tx["txid"])
 
-            try:
-                BlockHistory.objects.create(
-                    number=block["result"]["height"], blockchain=blockchain
-                )
-            except IntegrityError:
-                pass
+        try:
+            if transactions_to_create:
+                Transaction.objects.bulk_create(transactions_to_create)
+            if transactions_to_update:
+                Transaction.objects.filter(
+                    transaction_hash__in=transactions_to_update
+                ).update(status="success")
+            if block_histories_to_create:
+                BlockHistory.objects.bulk_create(block_histories_to_create)
+        except IntegrityError:
+            pass
 
     def get_coin_balance(self, wallet_public_key):
         try:

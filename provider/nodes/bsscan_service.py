@@ -129,8 +129,20 @@ class BsscanService(ProviderBaseService):
     def broadcast_transaction(self, signed_transaction):
         pass
 
-    def create_batch_request(self):
+    def create_batch_request(self, block_nmbers=None):
         batch_payload = []
+        if block_nmbers:
+            # for get missing blocks
+            for block_number in block_nmbers:
+                batch_payload.append(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "eth_getBlockByNumber",
+                        "params": [hex(block_number), True],
+                        "id": block_number,
+                    }
+                )
+            return batch_payload
         block_num = self.web3.eth.get_block_number()
         for block_number in range(block_num - 20, block_num):
             batch_payload.append(
@@ -142,6 +154,19 @@ class BsscanService(ProviderBaseService):
                 }
             )
         return batch_payload
+
+    def fetch_missing_blocks_data(self, blocks):
+        block_list = sorted(blocks)
+        response_data = []
+        for i in range(0, len(blocks), 100):
+            chunk = block_list[i : i + 100]
+
+            batch_payload = self.create_batch_request(chunk)
+            response = requests.post(
+                "https://bsc-dataseed.binance.org/", json=batch_payload
+            )
+            response_data.extend(response.json())
+        return response_data
 
     def fetch_blocks_data(self):
         batch_payload = self.create_batch_request()
@@ -184,12 +209,12 @@ class BsscanService(ProviderBaseService):
                 return None, None, None
             try:
                 _, func_params = contract.decode_function_input(tx["input"])
-            except ValueError as e:
+                to_address = func_params["recipient"]
+                from_address = tx["from"]
+                value_in_ether = self.web3.from_wei(func_params["amount"], "ether")
+            except Exception as e:
                 return None, None, None
 
-            to_address = func_params["recipient"]
-            from_address = tx["from"]
-            value_in_ether = self.web3.from_wei(func_params["amount"], "ether")
             if (
                 to_address not in wallet_addresses
                 or from_address not in wallet_addresses
@@ -204,7 +229,11 @@ class BsscanService(ProviderBaseService):
             return currency, value_in_ether, wallet
         return None, None, None
 
-    def check_block_data(self):
+    def check_block_data(self, missing_blocks=None):
+        transactions_to_create = []
+        transactions_to_update = []
+        block_histories_to_create = []
+
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
@@ -213,8 +242,15 @@ class BsscanService(ProviderBaseService):
             "public_key", flat=True
         )
         wallet_list = [string.lower() for string in wallet_list]
-        blocks_data = self.fetch_blocks_data()
+        if missing_blocks:
+            blocks_data = self.fetch_missing_blocks_data(missing_blocks)
+        else:
+            blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
+            block_histories_to_create.append(
+                BlockHistory(number=block["id"], blockchain=blockchain)
+            )
+
             for tx in block["result"]["transactions"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
                     blockchain, tx, wallet_list
@@ -223,16 +259,18 @@ class BsscanService(ProviderBaseService):
                     if not Transaction.objects.filter(
                         transaction_hash=tx["hash"]
                     ).exists():
-                        Transaction.objects.create(
-                            currency=currency,
-                            blockchain=blockchain,
-                            user=wallet.user,
-                            wallet=wallet,
-                            transaction_hash=tx["hash"],
-                            value=amount,
-                            type="deposit",
-                            status="success",
-                            external_wallet=tx["from"],
+                        transactions_to_create.append(
+                            Transaction(
+                                currency=currency,
+                                blockchain=blockchain,
+                                user=wallet.user,
+                                wallet=wallet,
+                                transaction_hash=tx["hash"],
+                                value=amount,
+                                type="deposit",
+                                status="success",
+                                external_wallet=tx["from"],
+                            )
                         )
                     else:
                         tx_status = self.web3.eth.get_transaction_receipt(tx["hash"])
@@ -243,13 +281,21 @@ class BsscanService(ProviderBaseService):
                                 tx_status = "failed"
                         else:
                             tx_status = "failed"
-                        Transaction.objects.filter(transaction_hash=tx["hash"]).update(
-                            status=tx_status
-                        )
-            try:
-                BlockHistory.objects.create(number=block["id"], blockchain=blockchain)
-            except IntegrityError:
-                pass
+                        transactions_to_update.append(tx["hash"])
+
+        try:
+            if transactions_to_create:
+                Transaction.objects.bulk_create(transactions_to_create)
+
+            if transactions_to_update:
+                Transaction.objects.filter(
+                    transaction_hash__in=transactions_to_update
+                ).update(status=tx_status)
+            if block_histories_to_create:
+                BlockHistory.objects.bulk_create(block_histories_to_create)
+
+        except IntegrityError:
+            pass
 
     def health_check(self) -> bool:
         health_check_url = f"{self.get_base_url()}?module=proxy&action=eth_blockNumber&apikey={self.get_api_key()}"
