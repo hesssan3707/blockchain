@@ -38,6 +38,7 @@ class WalletAddressView(APIView):
             {
                 "data": None,
                 "message": "User or Blackchain Not Found",
+                "status": 404,
             },
             status=status.HTTP_404_NOT_FOUND,
         )
@@ -151,17 +152,11 @@ class TransactionView(APIView):
         ids = request.GET.getlist("ids")
 
         if not ids:
-            return Response(
-                {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return self.error_response("No valid ids provided")
         transactions = Transaction.objects.filter(transaction_id__in=ids)
 
         if not transactions.exists():
-            return Response(
-                {"error": "No transactions found for the provided IDs"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
+            return self.error_response("No transactions found for the provided IDs")
 
         serializer = TransactionSerializer(transactions, many=True)
         return Response(
@@ -173,7 +168,7 @@ class TransactionView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    def error_response(self, message, status_code):
+    def error_response(self, message, status_code=status.HTTP_400_BAD_REQUEST):
         return Response(
             {
                 "data": None,
@@ -203,9 +198,7 @@ class TransactionListView(APIView):
         blockchain_name = request.GET.get("blockchain_name")
 
         if not user_identifier:
-            return self.error_response(
-                "User identifier required", status.HTTP_422_UNPROCESSABLE_ENTITY
-            )
+            return self.error_response("User identifier required")
 
         try:
             user = User.objects.prefetch_related("wallet_set").get(
@@ -229,7 +222,7 @@ class TransactionListView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    def error_response(self, message, status_code):
+    def error_response(self, message, status_code=status.HTTP_400_BAD_REQUEST):
         return Response(
             {
                 "data": None,
@@ -303,8 +296,7 @@ class UpdateSettingView(APIView):
         return Response(
             {
                 "data": None,
-                "errors": serializer.errors,
-                "message": "Error happend!",
+                "message": serializer.errors,
                 "status": status.HTTP_400_BAD_REQUEST,
             },
             status=status.HTTP_400_BAD_REQUEST,
