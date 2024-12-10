@@ -14,7 +14,7 @@ from wallet.tasks import withdrawal, swap
 from wallet.models import Transaction, Setting
 from user.models.blockchian import Blockchain
 from provider.exchanges.nobitex import Nobitex
-
+from datetime import datetime
 class WalletAddressView(APIView):
 
     def get(self, request):
@@ -196,6 +196,9 @@ class TransactionListView(APIView):
     def get(self, request):
         user_identifier = request.GET.get("user_identifier")
         blockchain_name = request.GET.get("blockchain_name")
+        transaction_type = request.GET.get("type")
+        from_date = request.GET.get("from_date")  # Timestamp
+
 
         if not user_identifier:
             return self.error_response("User identifier required")
@@ -211,6 +214,17 @@ class TransactionListView(APIView):
             user_transactions = user_transactions.filter(
                 blockchain__name=blockchain_name
             )
+        if transaction_type:
+            user_transactions = user_transactions.filter(type=transaction_type)
+
+        if from_date:
+            try:
+                from_date_datetime = datetime.fromtimestamp(int(from_date))
+                user_transactions = user_transactions.filter(
+                    created_at__gte=from_date_datetime
+                )
+            except ValueError:
+                return self.error_response("Invalid from_date format")
 
         serializer = TransactionSerializer(user_transactions, many=True)
         return Response(
