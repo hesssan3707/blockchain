@@ -14,7 +14,7 @@ from wallet.tasks import withdrawal, swap
 from wallet.models import Transaction, Setting
 from user.models.blockchian import Blockchain
 from provider.exchanges.nobitex import Nobitex
-from datetime import datetime
+
 class WalletAddressView(APIView):
 
     def get(self, request):
@@ -38,7 +38,6 @@ class WalletAddressView(APIView):
             {
                 "data": None,
                 "message": "User or Blackchain Not Found",
-                "status": 404,
             },
             status=status.HTTP_404_NOT_FOUND,
         )
@@ -152,11 +151,17 @@ class TransactionView(APIView):
         ids = request.GET.getlist("ids")
 
         if not ids:
-            return self.error_response("No valid ids provided")
+            return Response(
+                {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
+            )
         transactions = Transaction.objects.filter(transaction_id__in=ids)
 
         if not transactions.exists():
-            return self.error_response("No transactions found for the provided IDs")
+            return Response(
+                {"error": "No transactions found for the provided IDs"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
 
         serializer = TransactionSerializer(transactions, many=True)
         return Response(
@@ -168,7 +173,7 @@ class TransactionView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    def error_response(self, message, status_code=status.HTTP_400_BAD_REQUEST):
+    def error_response(self, message, status_code):
         return Response(
             {
                 "data": None,
@@ -196,12 +201,11 @@ class TransactionListView(APIView):
     def get(self, request):
         user_identifier = request.GET.get("user_identifier")
         blockchain_name = request.GET.get("blockchain_name")
-        transaction_type = request.GET.get("type")
-        from_date = request.GET.get("from_date")  # Timestamp
-
 
         if not user_identifier:
-            return self.error_response("User identifier required")
+            return self.error_response(
+                "User identifier required", status.HTTP_422_UNPROCESSABLE_ENTITY
+            )
 
         try:
             user = User.objects.prefetch_related("wallet_set").get(
@@ -214,17 +218,6 @@ class TransactionListView(APIView):
             user_transactions = user_transactions.filter(
                 blockchain__name=blockchain_name
             )
-        if transaction_type:
-            user_transactions = user_transactions.filter(type=transaction_type)
-
-        if from_date:
-            try:
-                from_date_datetime = datetime.fromtimestamp(int(from_date))
-                user_transactions = user_transactions.filter(
-                    created_at__gte=from_date_datetime
-                )
-            except ValueError:
-                return self.error_response("Invalid from_date format")
 
         serializer = TransactionSerializer(user_transactions, many=True)
         return Response(
@@ -236,7 +229,7 @@ class TransactionListView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    def error_response(self, message, status_code=status.HTTP_400_BAD_REQUEST):
+    def error_response(self, message, status_code):
         return Response(
             {
                 "data": None,
@@ -310,7 +303,8 @@ class UpdateSettingView(APIView):
         return Response(
             {
                 "data": None,
-                "message": serializer.errors,
+                "errors": serializer.errors,
+                "message": "Error happend!",
                 "status": status.HTTP_400_BAD_REQUEST,
             },
             status=status.HTTP_400_BAD_REQUEST,
