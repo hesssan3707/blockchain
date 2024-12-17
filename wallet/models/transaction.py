@@ -24,7 +24,7 @@ class Transaction(BaseModel):
         ("failed", "Failed"),
     ]
     uuid = models.UUIDField(default=uuid.uuid4, editable=False, blank=True, null=True)
-    transaction_id = models.IntegerField(blank=True, null=True)
+    transaction_id = models.BigIntegerField(blank=True, null=True)
     currency = models.ForeignKey(Currency, on_delete=models.CASCADE)
     blockchain = models.ForeignKey(Blockchain, on_delete=models.CASCADE)
     wallet = models.ForeignKey(
@@ -39,6 +39,7 @@ class Transaction(BaseModel):
     type = models.CharField(max_length=20, choices=TRANSACTION_TYPES, null=False, blank=False)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, null=False, blank=False)
     external_wallet = models.CharField(max_length=255, null=True)
+    memo = models.CharField(max_length=60, null=True, blank=True)
     description = models.TextField(null=True, blank=True)
 
     def __str__(self) -> str:

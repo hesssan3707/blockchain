@@ -131,7 +131,7 @@ class TransactionView(APIView):
         #     )
         # else:
         tx_id = withdrawal(
-            data["transaction_id"],
+            int(data["transaction_id"]),
             data["wallet_address"],
             data["amount"],
             data["blockchain_name"],
@@ -143,6 +143,7 @@ class TransactionView(APIView):
 
         return self.success_response(
             f"{tx_id}",
+            "Created Successfully",
             status.HTTP_200_OK,
         )
 
@@ -153,7 +154,7 @@ class TransactionView(APIView):
             return Response(
                 {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
             )
-        transactions = Transaction.objects.filter(id__in=ids)
+        transactions = Transaction.objects.filter(transaction_id__in=ids)
 
         if not transactions.exists():
             return Response(
@@ -182,10 +183,10 @@ class TransactionView(APIView):
             status=status_code,
         )
 
-    def success_response(self, message, status_code):
+    def success_response(self, data=None, message=None, status_code=status.HTTP_200_OK):
         return Response(
             {
-                "data": None,
+                "data": data,
                 "message": message,
                 "status": status_code,
             },
@@ -212,14 +213,10 @@ class TransactionListView(APIView):
             )
         except User.DoesNotExist:
             return self.user_not_found_response()
-
-        try:
-            blockchain = Blockchain.objects.get(name=blockchain_name)
-            user_wallets = user.wallet_set.filter(blockchain=blockchain)
-            user_transactions = Transaction.objects.filter(wallet__in=user_wallets)
-        except Blockchain.DoesNotExist:
-            user_transactions = Transaction.objects.filter(
-                wallet__in=user.wallet_set.all()
+        user_transactions = Transaction.objects.filter(user=user)
+        if blockchain_name:
+            user_transactions = user_transactions.filter(
+                blockchain__name=blockchain_name
             )
 
         serializer = TransactionSerializer(user_transactions, many=True)
@@ -294,6 +291,21 @@ class UpdateSettingView(APIView):
         if serializer.is_valid():
             serializer.save()
             response_status = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-            return Response(serializer.data, status=response_status)
+            return Response(
+                {
+                    "data": serializer.data,
+                    "message": "System Settings Updated successfully",
+                    "status": response_status,
+                },
+                status=status.HTTP_200_OK,
+            )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "data": None,
+                "errors": serializer.errors,
+                "message": "Error happend!",
+                "status": status.HTTP_400_BAD_REQUEST,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )

@@ -27,7 +27,7 @@ from wallet.utils import transfer_to_safe_wallet as transfer_amount_to_safe_wall
 from provider.tasks.sch_check_wallet_balance import update_priority_user_balance
 from provider.tasks.sch_safe_wallet_transfer import balance_collector_task
 from provider.exchanges.nobitex import Nobitex
-
+from wallet.tasks import check_and_fetch_missing_blocks
 class ProviderView(APIView):
 
     def __init__(self, **kwargs):
@@ -36,16 +36,18 @@ class ProviderView(APIView):
 
     def get(self, request):
         print()
-        user = User.objects.get(identifier="admin")
+        ThirdPartyProviderFactory().create_third_party_service("TRON").check_block_data(
+            [67908154]
+        )
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
         # balance_collector_task()
         # check_block_data()
         # Get balance
-        test = (
-            ThirdPartyProviderFactory()
-            .create_third_party_service("BSC")
-            .is_wallet_flagged("0xC29a12Ff6e8Bf6F9CD4EAA12A5C159b0e6FDE534")
-        )
+        # test = (
+        #     ThirdPartyProviderFactory()
+        #     .create_third_party_service("XRP")
+        #     .check_block_data()
+        # )
         # test = Nobitex().withdrawal(
         #     "0x4381Ba61A974138613857CA5A4ca2AE8c290E98f", 1, "ETH", "ETH", "user", 0.1
         # )

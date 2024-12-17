@@ -94,6 +94,7 @@ class RippleService(ProviderBaseService):
             status="waiting",
             external_wallet=recipient_address,
             transaction_hash=transaction_hash,
+            memo=memo,
         )
         if sync_transaction is True:
             hash = self._create_transaction(
@@ -196,7 +197,7 @@ class RippleService(ProviderBaseService):
                 last_ledger_sequence=current_validated_ledger + 20,
                 sequence=get_next_valid_seq_number(sender_wallet.address, self.client),
                 fee="10",
-                destination_tag=memo,
+                destination_tag=int(memo),
             )
 
             tx_payment_signed = sign(payment_txn, sender_wallet)
@@ -213,49 +214,83 @@ class RippleService(ProviderBaseService):
         return response.result["ledger"]["ledger_index"]
 
     def fetch_blocks_data(self):
-        block_num = self.get_latest_block_number()
-        tx_request = AccountTx(
-            account=os.environ.get("XRP_MAIN_WALLET_PUBLIC_KEY"),
-            ledger_index_min=block_num - 100,
-            ledger_index_max=block_num,
-            limit=10,  # Maximum allowed is 200
-            forward=True,
-        )
-        response = self.client.request(tx_request)
-        if response.is_successful():
-            transactions = response.result.get("transactions", [])
-            return transactions
-        return None
+        endpoint = "https://s2.ripple.com:51234/"
+        payload = {
+            "method": "account_tx",
+            "params": [
+                {
+                    "account": os.environ.get("XRP_MAIN_WALLET_PUBLIC_KEY"),
+                    "ledger_index_min": -1,
+                    "ledger_index_max": -1,
+                    "limit": 100,
+                }
+            ],
+        }
+
+        response = requests.post(endpoint, json=payload).json()
+        return response["result"]["transactions"]
 
     def check_block_data(self):
+        transactions_to_create = []
+        transactions_to_update = []
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         blockchain = Blockchain.objects.get(name="XRP")
         currency = Currency.objects.get(blockchain=blockchain, symbol="XRP")
         transactions = self.fetch_blocks_data()
         for transaction in transactions:
+            tx_data = transaction["tx"]
+            meta = transaction["meta"]
+            validated = transaction.get("validated", False)
+            tx_type = tx_data.get("TransactionType")
+            if tx_type != "Payment":
+                continue
+            tx_hash = tx_data["hash"]
+            amount_in_drops = tx_data.get("Amount")
+            memo = tx_data.get("DestinationTag")
+            amount_in_xrp = int(amount_in_drops) / 1000000.0
+            tx_result = meta["TransactionResult"]
+            if validated and tx_result == "tesSUCCESS":
+                new_status = "success"
+            elif not validated:
+                new_status = "waiting"
+            else:
+                new_status = "failed"
+
             try:
-                if transaction["tx_json"]["TransactionType"] == "Payment":
-                    wallet = Wallet.objects.get(
-                        memo=transaction["tx_json"]["DestinationTag"],
+                existing_tx = Transaction.objects.get(transaction_hash=tx_hash)
+                # Update only if status changed or previously waiting
+                if existing_tx.status != new_status:
+                    existing_tx.status = new_status
+                    existing_tx.save()
+            except Transaction.DoesNotExist:
+                try:
+                    dest_wallet = Wallet.objects.get(
+                        memo=memo,
                         public_key=os.environ.get("XRP_MAIN_WALLET_PUBLIC_KEY"),
+                        blockchain=blockchain,
                     )
-                    if not Transaction.objects.filter(
-                        transaction_hash=transaction["hash"]
-                    ).exists():
-                        Transaction.objects.create(
-                            currency=currency,
-                            blockchain=blockchain,
-                            wallet=wallet,
-                            user=wallet.user,
-                            transaction_hash=transaction["tx_json"],
-                            value=drops_to_xrp(transaction["tx_json"]["DeliverMax"]),
-                            type="deposit",
-                            status="success",
-                        )
-                    else:
-                        Transaction.objects.filter(
-                            transaction_hash=transaction["hash"]
-                        ).update(status="success")
-            except Exception:
-                pass
+                except Wallet.DoesNotExist:
+                    # Destination not in our DB, we ignore this transaction
+                    continue
+                transactions_to_create.append(
+                    Transaction(
+                        currency=currency,
+                        blockchain=blockchain,
+                        wallet=dest_wallet,
+                        user=dest_wallet.user,
+                        transaction_hash=tx_hash,
+                        value=amount_in_xrp,
+                        type="deposit",
+                        status=new_status,
+                    )
+                )
+        try:
+            if transactions_to_create:
+                Transaction.objects.bulk_create(transactions_to_create)
+            if transactions_to_update:
+                Transaction.objects.filter(
+                    transaction_hash__in=transactions_to_update
+                ).update(status="success")
+        except IntegrityError:
+            pass

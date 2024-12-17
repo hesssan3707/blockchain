@@ -75,11 +75,14 @@ class TransactionRequestSerializer(serializers.Serializer):
 class TransactionSerializer(serializers.ModelSerializer):
     currency_name = serializers.SerializerMethodField()
     blockchain_name = serializers.SerializerMethodField()
+    created_at_timestamp = serializers.SerializerMethodField()
+
 
     class Meta:
         model = Transaction
         fields = [
             "created_at",
+            "created_at_timestamp",
             "transaction_hash",
             "value",
             "type",
@@ -89,6 +92,8 @@ class TransactionSerializer(serializers.ModelSerializer):
             "currency_name",
             "blockchain_id",
             "blockchain_name",
+            "transaction_id",
+            "description",
         ]
 
     def get_currency_name(self, obj):
@@ -96,6 +101,11 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     def get_blockchain_name(self, obj):
         return obj.blockchain.name if obj.blockchain else None
+
+    def get_created_at_timestamp(self, obj):
+        if obj.created_at:
+            return int(obj.created_at.timestamp())
+        return None
 
 
 class SwapSerializer(serializers.Serializer):

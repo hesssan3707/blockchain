@@ -40,7 +40,7 @@ def create_transaction_with_private_key(
             return None
         raise self.retry(exc=exception)
 
-
+@shared_task()
 def create_withdraw_transaction_task(transaction_id):
     Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
     transaction = Transaction.objects.get(id=transaction_id)
@@ -48,7 +48,7 @@ def create_withdraw_transaction_task(transaction_id):
         transaction.blockchain.name, transaction.value
     ).get("public_key")
     if transaction.currency.symbol == "XRP":
-        transaction_hash = (
+        status, transaction_hash = (
             ThirdPartyProviderFactory()
             .create_third_party_service(transaction.blockchain.name)
             ._create_transaction(
