@@ -358,15 +358,17 @@ class TronGridService(ProviderBaseService):
         )
         return response.json()
 
-
-    def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
-        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
+    def get_transaction_currency_amount(
+        self, blockchain, tx, wallet_addresses, transaction_hashes
+    ):
         if (
             int(tx["value"], 16) > 0
             and tx["to"]
             and to_base58check_address(tx["to"]) in wallet_addresses
             or to_base58check_address(tx["from"]) in wallet_addresses
+            or tx["hash"][2:] in transaction_hashes
         ):
+            Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
             to_address = to_base58check_address(tx["to"])
             currency = Currency.objects.get(blockchain=blockchain, symbol="TRX")
             amount = int(tx["value"], 16) / (10**6)
@@ -421,6 +423,9 @@ class TronGridService(ProviderBaseService):
         wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
             "public_key", flat=True
         )
+        exist_transactions = Transaction.objects.filter(
+            blockchain=blockchain, status="waiting"
+        ).values_list("transaction_hash", flat=True)
         if missing_blocks:
             blocks_data = self.fetch_missing_blocks_data(missing_blocks)
         else:
@@ -431,7 +436,7 @@ class TronGridService(ProviderBaseService):
             )
             for tx in block["result"]["transactions"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
-                    blockchain, tx, wallet_list
+                    blockchain, tx, wallet_list, exist_transactions
                 )
                 if currency:
                     if not Transaction.objects.filter(

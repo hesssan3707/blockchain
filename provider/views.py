@@ -36,8 +36,9 @@ class ProviderView(APIView):
 
     def get(self, request):
         print()
-        user = User.objects.get(identifier="admin")
-        check_and_fetch_missing_blocks()
+        ThirdPartyProviderFactory().create_third_party_service("TRON").check_block_data(
+            [67908154]
+        )
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
         # balance_collector_task()
         # check_block_data()

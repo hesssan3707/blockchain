@@ -367,17 +367,14 @@ class BitcoinService(ProviderBaseService):
         )
         return response.json()
 
-    def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
-        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-        if (
-            tx.get("txid")
-            == "328fb4a028c6592898eb00e81b54a1fc5f5b38ea437df48ae2018288cb6be3ef"
-        ):
-            pass
+    def get_transaction_currency_amount(
+        self, blockchain, tx, wallet_addresses, transaction_hashes
+    ):
         for vout in tx.get("vout", []):
             script_pub_key = vout.get("scriptPubKey", {})
             address = script_pub_key.get("address", [])
-            if address in wallet_addresses:
+            if address in wallet_addresses or tx["txid"] in transaction_hashes:
+                Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
                 currency = Currency.objects.get(blockchain=blockchain, symbol="BTC")
                 amount = float(vout["value"])
                 try:
@@ -401,6 +398,9 @@ class BitcoinService(ProviderBaseService):
         wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
             "public_key", flat=True
         )
+        exist_transactions = Transaction.objects.filter(
+            blockchain=blockchain, status="waiting"
+        ).values_list("transaction_hash", flat=True)
         if missing_blocks:
             blocks_data = self.fetch_missing_blocks_data(missing_blocks)
         else:
@@ -412,7 +412,7 @@ class BitcoinService(ProviderBaseService):
 
             for tx in block["result"]["tx"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
-                    blockchain, tx, wallet_list
+                    blockchain, tx, wallet_list, exist_transactions
                 )
                 if currency:
                     if not Transaction.objects.filter(

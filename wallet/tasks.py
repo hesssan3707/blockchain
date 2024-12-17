@@ -87,7 +87,7 @@ def withdrawal(
     memo=None,
 ):
     user = get_user(user_identifier)
-    final_amount = amount - agreed_fee
+    final_amount = amount
     Currency = apps.get_model(app_label="user", model_name="Currency")
     provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
     currency = Currency.objects.get(

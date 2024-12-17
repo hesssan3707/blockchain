@@ -175,14 +175,16 @@ class BsscanService(ProviderBaseService):
         )
         return response.json()
 
-    def get_transaction_currency_amount(self, blockchain, tx, wallet_addresses):
-        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-        # Check if it's a native BNB transfer
+    def get_transaction_currency_amount(
+        self, blockchain, tx, wallet_addresses, transaction_hashes
+    ):
         if (
             int(tx["value"], 16) > 0
             and tx["to"] in wallet_addresses
             or tx["from"] in wallet_addresses
+            or tx["hash"] in transaction_hashes
         ):
+            Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
             currency = Currency.objects.get(blockchain=blockchain, symbol="BNB")
             amount = self.web3.from_wei(int(tx["value"], 16), "ether")
             try:
@@ -242,6 +244,10 @@ class BsscanService(ProviderBaseService):
             "public_key", flat=True
         )
         wallet_list = [string.lower() for string in wallet_list]
+
+        exist_transactions = Transaction.objects.filter(
+            blockchain=blockchain, status="waiting"
+        ).values_list("transaction_hash", flat=True)
         if missing_blocks:
             blocks_data = self.fetch_missing_blocks_data(missing_blocks)
         else:
@@ -253,7 +259,7 @@ class BsscanService(ProviderBaseService):
 
             for tx in block["result"]["transactions"]:
                 currency, amount, wallet = self.get_transaction_currency_amount(
-                    blockchain, tx, wallet_list
+                    blockchain, tx, wallet_list, exist_transactions
                 )
                 if currency:
                     if not Transaction.objects.filter(
