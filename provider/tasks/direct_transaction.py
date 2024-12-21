@@ -71,8 +71,10 @@ def create_withdraw_transaction_task(transaction_id):
         )
     if status:
         transaction.transaction_hash = transaction_hash
+        transaction.save()
+        return transaction_hash
     else:
-        transaction.description = transaction_hash
+        transaction.description = str(transaction_hash)
         transaction.status = "failed"
-    transaction.save()
-    return transaction_hash
+        transaction.save()
+        return str(transaction_hash)

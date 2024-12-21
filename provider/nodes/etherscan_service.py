@@ -46,11 +46,6 @@ class EtherscanService(ProviderBaseService):
         transaction_hash=None,
         user=None,
     ):
-        private_key = (
-            self.get_wallet_with_public_key(sender_address, "ETH").private_key
-            if not private_key
-            else private_key
-        )
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
 
