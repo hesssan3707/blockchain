@@ -685,12 +685,12 @@ class EtherscanService(ProviderBaseService):
                     )
 
                 # self.pay_withdraw_fee(sender_address, token=False)
-                transaction_dict = self.build_transaction_object(
-                    sender_address,
-                    recipient_address,
-                    nonce,
-                    amount,
-                )
+                # transaction_dict = self.build_transaction_object(
+                #     sender_address,
+                #     recipient_address,
+                #     nonce,
+                #     amount,
+                # )
 
             private_key = os.environ.get("ETH_SMALL_WITHDRAWAL_PRIVATE_KEY")
             signed_transaction = self.sign_transaction(transaction_dict, private_key)
