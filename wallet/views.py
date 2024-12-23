@@ -117,7 +117,7 @@ class TransactionView(APIView):
         serializer = TransactionRequestSerializer(data=request.data)
 
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return self.error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 
         data = serializer.validated_data
         # if data["blockchain_name"] != "BSC":
