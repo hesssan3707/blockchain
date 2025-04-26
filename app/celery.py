@@ -3,14 +3,14 @@ import os
 from django.conf import settings
 from django import setup
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'etebareshahr_dapp.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'app.settings')
 
 from celery import Celery
 from celery.schedules import crontab
 
 setup()
 
-app = Celery('etebareshahr_dapp')
+app = Celery('app')
 app.conf.enable_utc = False
 app.config_from_object(settings, namespace='CELERY')
 

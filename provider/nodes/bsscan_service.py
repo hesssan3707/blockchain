@@ -5,8 +5,8 @@ import json
 import requests
 import logging
 from utils.response import ErrorResponse
-from user.models.currency import Currency
-from user.models.blockchian import Blockchain
+from currency.models import Currency
+from blockchain.models import Blockchain
 from django.apps import apps
 import os
 from django.db.models import F

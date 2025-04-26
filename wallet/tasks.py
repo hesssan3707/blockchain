@@ -1,4 +1,4 @@
-from etebareshahr_dapp.celery import app
+from app.celery import app
 from celery import shared_task
 from wallet.utils import (
     pay_fee_automatic,

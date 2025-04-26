@@ -2,9 +2,9 @@ from .base_wallet_generaror_service import BaseWalletGeneratorService
 from eth_account import Account
 from mnemonic import Mnemonic
 from web3 import Web3
-from user.models.user import User
+from user.models import User
 from provider.enums import BlockchainName
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 from eth_utils import to_checksum_address
 
 
@@ -14,9 +14,9 @@ class ETHWalletGeneratorService(BaseWalletGeneratorService):
         blockchain = Blockchain.objects.get(name=BlockchainName.ETH.name)
         if not self.does_user_have_wallet(user.id, blockchain.id):
 
-            mnemonic = self.generate_mnemonic()
-            private_key = self.get_private_key_from_mnemonic(mnemonic)
-            public_key = self.get_public_key_from_private_key(private_key)
+            mnemonic = self.__generate_mnemonic()
+            private_key = self.__get_private_key_from_mnemonic(mnemonic)
+            public_key = self.__get_public_key_from_private_key(private_key)
 
             address = to_checksum_address(public_key)
 
@@ -26,13 +26,13 @@ class ETHWalletGeneratorService(BaseWalletGeneratorService):
                 )
         return None
 
-    def generate_mnemonic(self):
+    def __generate_mnemonic(self):
         Account.enable_unaudited_hdwallet_features()
         return Mnemonic("english").generate()
 
-    def get_private_key_from_mnemonic(self, mnemonic):
+    def __get_private_key_from_mnemonic(self, mnemonic):
         account = Account.from_mnemonic(mnemonic)
         return account._private_key.hex()
 
-    def get_public_key_from_private_key(self, private_key):
+    def __get_public_key_from_private_key(self, private_key):
         return Account.from_key(private_key).address

@@ -1,6 +1,6 @@
 from rest_framework.views import APIView, status
 from rest_framework.response import Response
-from user.models.user import User
+from user.models import User
 from wallet.models.wallet_balance import WalletBalance
 from wallet.models.wallet import Wallet
 from django.shortcuts import get_object_or_404
@@ -8,11 +8,10 @@ from wallet.serializers import (
     TransactionRequestSerializer,
     TransactionSerializer,
     SwapSerializer,
-    SettingSerializer,
 )
 from wallet.tasks import withdrawal, swap
-from wallet.models import Transaction, Setting
-from user.models.blockchian import Blockchain
+from wallet.models import Transaction
+from blockchain.models import Blockchain
 from provider.exchanges.nobitex import Nobitex
 
 class WalletAddressView(APIView):
@@ -37,7 +36,7 @@ class WalletAddressView(APIView):
         return Response(
             {
                 "data": None,
-                "message": "User or Blackchain Not Found",
+                "message": "User or Blockchain Not Found",
             },
             status=status.HTTP_404_NOT_FOUND,
         )
@@ -152,13 +151,13 @@ class TransactionView(APIView):
 
         if not ids:
             return Response(
-                {"error": "No valid ids provided"}, status=status.HTTP_400_BAD_REQUEST
+                {"data" : None,"message": "No valid ids provided","status" : status.HTTP_400_BAD_REQUEST}, status=status.HTTP_400_BAD_REQUEST
             )
         transactions = Transaction.objects.filter(transaction_id__in=ids)
 
         if not transactions.exists():
             return Response(
-                {"error": "No transactions found for the provided IDs"},
+                {"data" : None,"message": "No transactions found for the provided IDs","status" : status.HTTP_404_NOT_FOUND},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -279,33 +278,4 @@ class SwapView(APIView):
         )
 
 
-class UpdateSettingView(APIView):
-    def put(self, request):
-        key = request.data.get("key")
-        value = request.data.get("value")
 
-        setting, created = Setting.objects.get_or_create(key=key)
-        serializer = SettingSerializer(
-            setting, data={"key": key, "value": value}, partial=True
-        )
-        if serializer.is_valid():
-            serializer.save()
-            response_status = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-            return Response(
-                {
-                    "data": serializer.data,
-                    "message": "System Settings Updated successfully",
-                    "status": response_status,
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(
-            {
-                "data": None,
-                "errors": serializer.errors,
-                "message": "Error happend!",
-                "status": status.HTTP_400_BAD_REQUEST,
-            },
-            status=status.HTTP_400_BAD_REQUEST,
-        )

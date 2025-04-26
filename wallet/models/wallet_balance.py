@@ -1,7 +1,7 @@
 from django.db import models
-from user.models.currency import Currency
+from currency.models import Currency
 from utils.base_model import BaseModel
-from user.models.user import User
+from user.models import User
 from django.apps import apps
 
 

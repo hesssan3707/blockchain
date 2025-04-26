@@ -4,9 +4,10 @@ from django.apps import apps
 
 from provider.nodes.provider_founder_service import ProviderFounderService
 from user.exceptions import BlockchainNotFoundException
-from user.models.user import User
-from user.models.blockchian import Blockchain
-from wallet.models import Income, Setting
+from user.models import User
+from blockchain.models import Blockchain
+from wallet.models import Income
+from setting.models import Setting
 from wallet.exceptions import WalletNotFoundException
 import os
 from provider.exchanges.nobitex import Nobitex

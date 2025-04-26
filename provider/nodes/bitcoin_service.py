@@ -2,9 +2,9 @@ from .provider_base_service import ProviderBaseService
 from provider.enums import BlockchainName
 import requests
 from utils.response import ErrorResponse
-from user.models.currency import Currency
+from currency.models import Currency
 from django.apps import apps
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 import os
 from django.db.models import F
 import json
