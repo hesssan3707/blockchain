@@ -36,6 +36,7 @@ class WalletAddressView(APIView):
         return Response(
             {
                 "data": None,
+                "status" : 404,
                 "message": "User or Blockchain Not Found",
             },
             status=status.HTTP_404_NOT_FOUND,
@@ -257,7 +258,15 @@ class SwapView(APIView):
         serializer = SwapSerializer(data=request.data)
 
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {
+                    "data": None,
+                    "message": message,
+                    "status": status.HTTP_400_BAD_REQUEST,
+                    "errors" : serializer.errors
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         data = serializer.validated_data
         tx_id = swap(
@@ -272,7 +281,7 @@ class SwapView(APIView):
             {
                 "data": None,
                 "message": tx_id,
-                "status": "True",
+                "status": status.HTTP_200_OK,
             },
             status=status.HTTP_200_OK,
         )

@@ -28,7 +28,7 @@ class RegisterCurrencyView(APIView):
         except Blockchain.DoesNotExist:
             return Response({
                 "data": None,
-                "message": "Blockchain not found.",
+                "message": "بلاکچین مورد نظر یافت نشد",
                 "status": status.HTTP_404_NOT_FOUND
             }, status=status.HTTP_404_NOT_FOUND)
 
@@ -41,7 +41,7 @@ class RegisterCurrencyView(APIView):
         if currency_type == "coin" and Currency.objects.filter(blockchain=blockchain, type="coin").exists():
             return Response({
                 "data": None,
-                "message": f"A native coin already exists for blockchain '{blockchain_name}'.",
+                "message": f" روی شبکه '{blockchain_name}' یک ارز به عنوان کوین تعریف شده است ",
                 "status": status.HTTP_409_CONFLICT
             }, status=status.HTTP_409_CONFLICT)
 
@@ -94,7 +94,7 @@ class UpdateCurrencyView(APIView):
         except Currency.DoesNotExist:
             return Response({
                 "data": None,
-                "message": "Currency blockchain pair not found.",
+                "message": "ارز مورد روی شبکه وارد شده یافت نشد",
                 "status": status.HTTP_404_NOT_FOUND
             }, status=status.HTTP_404_NOT_FOUND)
 
@@ -126,6 +126,7 @@ class CurrencyListView(APIView):
                 "min_withdrawal_amount": currency.min_withdrawal_amount,
                 "min_balance_collector_amount": currency.min_balance_collector_amount,
                 "token_address": currency.token_address,
+                "token_abi": currency.token_abi
             }
             for currency in currencies
         ]
@@ -148,7 +149,7 @@ class CurrencyDetailView(APIView):
             if not currency:
                 return Response({
                     "data": None,
-                    "message": "Currency not found.",
+                    "message": "ارز مورد نظر یافت نشد",
                     "status": status.HTTP_404_NOT_FOUND
                 }, status=status.HTTP_404_NOT_FOUND)
 
@@ -160,7 +161,8 @@ class CurrencyDetailView(APIView):
                 "is_active": currency.is_active,
                 "min_withdrawal_amount": currency.min_withdrawal_amount,
                 "min_balance_collector_amount": currency.min_balance_collector_amount,
-                "contract_address": currency.token_address
+                "contract_address": currency.token_address,
+                "token_abi": currency.token_abi
             }
 
             return Response({
@@ -175,7 +177,7 @@ class CurrencyDetailView(APIView):
             if not currencies.exists():
                 return Response({
                     "data": [],
-                    "message": "No currencies found for given symbol.",
+                    "message": "ارز مورد نظر یافت نشد",
                     "status": status.HTTP_404_NOT_FOUND
                 }, status=status.HTTP_404_NOT_FOUND)
 
@@ -189,6 +191,7 @@ class CurrencyDetailView(APIView):
                     "min_withdrawal_amount": currency.min_withdrawal_amount,
                     "min_balance_collector_amount": currency.min_balance_collector_amount,
                     "contract_address": currency.token_address,
+                    "token_abi": currency.token_abi
                 }
                 for currency in currencies
             ]
@@ -240,16 +243,14 @@ class CurrencySyncView(APIView):
 
             currency_qs = Currency.objects.filter(symbol__iexact=symbol, blockchain=blockchain)
             input_keys.append((symbol, blockchain.id))
-
             if currency_qs.exists():
                 currency = currency_qs.first()
                 currency.min_withdrawal_amount = min_withdrawal
                 currency.min_balance_collector_amount = min_balance
                 currency.is_active = True
-
-                if token_address and token_abi:
-                    currency.token_address = token_address
-                    currency.token_abi = token_abi
+                currency.type="token" if token_address and token_abi else "coin"
+                currency.token_address=token_address if token_address else None
+                currency.token_abi=token_abi if token_abi else None
 
                 currency.save()
             else:
@@ -257,8 +258,8 @@ class CurrencySyncView(APIView):
                     symbol=symbol,
                     blockchain=blockchain,
                     type="token" if token_address and token_abi else "coin",
-                    token_address=token_address,
-                    token_abi=token_abi,
+                    token_address=token_address if token_address else None,
+                    token_abi=token_abi if token_abi else None,
                     min_withdrawal_amount=min_withdrawal,
                     min_balance_collector_amount=min_balance,
                     is_active=True
@@ -266,7 +267,7 @@ class CurrencySyncView(APIView):
 
         return Response({
             "data": None,
-            "message": "Currency sync completed successfully.",
+            "message": "بروزرسانی اطلاعات ارز ها با موفقیت انجام شد",
             "status": 200
         }, status=status.HTTP_200_OK)
 
@@ -284,9 +285,9 @@ class ToggleCurrencyStatusView(APIView):
             if not currencies.exists():
                 return Response({
                     "data": None,
-                    "message": "No currency found with this symbol.",
+                    "message": "ارز مورد نظر یافت نشد",
                     "status": 404
-                })
+                },status=status.HTTP_404_NOT_FOUND)
 
             if is_active:
                 currencies.update(is_active=True)
@@ -294,19 +295,19 @@ class ToggleCurrencyStatusView(APIView):
             else:
                 if delete_if_deactivate:
                     currencies.delete()
-                    msg = "Currency records deleted."
+                    msg = "ارز های مورد نظر حذف شدند"
                 else:
                     currencies.update(is_active=False)
-                    msg = "Currency records deactivated."
+                    msg = "ارز های مورد نظر غیر فعال شدند"
 
             return Response({
                 "data": None,
                 "message": msg,
                 "status": 200
-            })
+            },status=status.HTTP_200_OK)
         return Response({
             "data": None,
             "message": "Validation failed.",
             "status": 400,
             "errors": serializer.errors
-        })
+        },status=status.HTTP_400_BAD_REQUEST)
