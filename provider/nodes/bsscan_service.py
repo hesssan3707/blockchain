@@ -129,11 +129,11 @@ class BsscanService(ProviderBaseService):
     def broadcast_transaction(self, signed_transaction):
         pass
 
-    def create_batch_request(self, block_nmbers=None):
+    def create_batch_request(self, block_numbers=None):
         batch_payload = []
-        if block_nmbers:
+        if block_numbers:
             # for get missing blocks
-            for block_number in block_nmbers:
+            for block_number in block_numbers:
                 batch_payload.append(
                     {
                         "jsonrpc": "2.0",
