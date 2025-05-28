@@ -14,7 +14,7 @@ app = Celery('app')
 app.conf.enable_utc = False
 app.config_from_object(settings, namespace='CELERY')
 
-app.autodiscover_tasks(["provider.tasks.check_block_data"])
+app.autodiscover_tasks(["provider.tasks.check_block_data","provider.tasks.send_transactions"])
 
 # app.autodiscover_tasks(
 #     [

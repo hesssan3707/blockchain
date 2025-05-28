@@ -4,37 +4,20 @@ from rest_framework.response import Response
 from rest_framework import status
 from django_celery_beat.models import PeriodicTask
 from blockchain.models import Blockchain
+from blockchain.utils import *
 from blockchain.serializers import BlockchainToggleSerializer,AllBlockchainsToggleSerializer
 
-class UpdateBlockchainView(APIView):
-    def put(self, request):
-        key = request.data.get("key")
-        value = request.data.get("value")
-
-        setting, created = Setting.objects.get_or_create(key=key)
-        serializer = SettingSerializer(
-            setting, data={"key": key, "value": value}, partial=True
-        )
-        if serializer.is_valid():
-            serializer.save()
-            response_status = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-            return Response(
-                {
-                    "data": serializer.data,
-                    "message": "System Settings Updated successfully",
-                    "status": response_status,
-                },
-                status=status.HTTP_200_OK,
-            )
-
+class GetBlockchainView(APIView):
+    def get(self, request):
+        blockchains = Blockchain.objects.all().values("id", "name", "is_active","bpm", "created_at")
         return Response(
             {
-                "data": None,
-                "errors": serializer.errors,
-                "message": "اطلاعات وارد شده معتبر نیست",
-                "status": status.HTTP_400_BAD_REQUEST,
+                "data": blockchains,
+                "errors": '',
+                "message": "دریافت اطلاعات موفق",
+                "status": status.HTTP_200_OK,
             },
-            status=status.HTTP_400_BAD_REQUEST,
+            status=status.HTTP_200_OK,
         )
 
 class ToggleBlockchainStatusView(APIView):
@@ -53,13 +36,25 @@ class ToggleBlockchainStatusView(APIView):
                     "status": 404
                 },status=status.HTTP_404_NOT_FOUND)
 
+            task_id = f"blockchain_sync_{blockchain.first().name.lower()}"
             if is_active:
+                if not periodicTask.exists():
+                    return Response({
+                        "data": None,
+                        "message": "زیرساخت شبکه مورد نظر اماده نیست",
+                        "status": 404
+                    },status=status.HTTP_404_NOT_FOUND)
                 blockchain.update(is_active=True)
                 periodicTask.update(enabled=True)
+                if not is_task_active(task_id):
+                    activate_blockchain_sync_task(blockchain.first())
                 msg = "شبکه مورد نظر فعال شد"
             else:
                 blockchain.update(is_active=False)
-                periodicTask.update(enabled=False)
+                if is_task_active(task_id):
+                    kill_blockchain_sync_task(blockchain.first())
+                if periodicTask.exists():
+                    periodicTask.update(enabled=False)
                 msg = "شبکه مورد نظر غیر فعال شد"
 
             return Response({
@@ -92,6 +87,10 @@ class ToggleAllBlockchainsStatusView(APIView):
                     # تسک مرتبط با نام get_{SYMBOL}_blocks
                     task_name = f"get_{blockchain.name.lower()}_blocks"
                     PeriodicTask.objects.filter(name__iexact=task_name).update(enabled=is_active)
+                    if(is_active == 1):
+                        activate_blockchain_sync_task(blockchain)
+                    else:
+                        kill_blockchain_sync_task(blockchain)
 
             msg = "تمام شبکه‌ها فعال شدند." if is_active else "تمام شبکه‌ها غیر‌فعال شدند."
 

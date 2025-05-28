@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 from pathlib import Path
 import dotenv, os
 from celery.schedules import crontab
+from kombu import Queue
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -153,6 +154,15 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULER='django_celery_beat.schedulers:DatabaseScheduler'
 CELERY_TASK_DEFAULT_QUEUE='default'
+CELERY_QUEUES = (
+    Queue('default'),
+    Queue('bsc_queue'),
+    Queue('eth_queue'),
+    Queue('tron_queue'),
+    Queue('xrp_queue'),
+    Queue('ltc_queue'),
+    Queue('btc_queue'),
+)
 
 
 AUTH_USER_MODEL = "user.User"

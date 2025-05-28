@@ -16,6 +16,7 @@ class ThirdPartyProviderFactory:
 
     def create_third_party_service(self, provider_name):
 
+        provider_name = provider_name.upper()
         if provider_name == self.blockchain_names.ETH.value:
             return EtherscanService()
         elif provider_name == self.blockchain_names.TRON.value:
