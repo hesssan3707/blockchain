@@ -1,5 +1,5 @@
 """
-URL configuration for etebareshahr_dapp project.
+URL configuration for app project.
 
 The `urlpatterns` list routes URLs to views. For more information please see:
     https://docs.djangoproject.com/en/4.2/topics/http/urls/
@@ -19,8 +19,10 @@ from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    # path('api/', include('provider.api.urls'))
-    path("api/user/", include("user.urls")),
-    path("api/wallet/", include("wallet.urls")),
-    path("api/providers/", include("provider.urls")),
+    path('api/setting/', include("setting.urls")),
+    path('api/currency/', include("currency.urls")),
+    path('api/blockchain/', include("blockchain.urls")),
+    path('api/user/', include("user.urls")),
+    path('api/wallet/', include("wallet.urls")),
+    path('api/providers/', include("provider.urls")),
 ]

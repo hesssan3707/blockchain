@@ -1,4 +1,4 @@
-from etebareshahr_dapp.celery import app
+from app.celery import app
 from celery import shared_task
 from wallet.utils import (
     pay_fee_automatic,
@@ -22,6 +22,10 @@ from provider.nodes.third_party_provider_factory import ThirdPartyProviderFactor
 from django.db.models import Min, Max
 from django.utils import timezone
 from datetime import timedelta
+
+from celery import shared_task
+from blockchain.models import Blockchain
+from wallet.models import BlockHistory
 
 
 def process_safe_wallet_fee(blockchain_name):
@@ -88,7 +92,7 @@ def withdrawal(
 ):
     user = get_user(user_identifier)
     final_amount = amount
-    Currency = apps.get_model(app_label="user", model_name="Currency")
+    Currency = apps.get_model(app_label="currency", model_name="Currency")
     provider = ThirdPartyProviderFactory().create_third_party_service(blockchain_name)
     currency = Currency.objects.get(
         symbol=currency_symbol, blockchain__name=blockchain_name
@@ -141,31 +145,53 @@ def swap(
 @shared_task()
 def check_and_fetch_missing_blocks():
     BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
-    Blockchain = apps.get_model(app_label="user", model_name="Blockchain")
+    Blockchain = apps.get_model(app_label="blockchain", model_name="Blockchain")
 
     blockchains = Blockchain.objects.all()
 
     for blockchain in blockchains:
-        block_numbers_qs = BlockHistory.objects.filter(blockchain=blockchain)
+        block_qs = BlockHistory.objects.filter(blockchain=blockchain)
 
-        if not block_numbers_qs.exists():
+        if not block_qs.exists():
             continue
 
-        min_block = block_numbers_qs.aggregate(Min("number"))["number__min"]
-        max_block = block_numbers_qs.aggregate(Max("number"))["number__max"]
+        min_block = block_qs.aggregate(Min("number"))["number__min"]
+        max_block = block_qs.aggregate(Max("number"))["number__max"]
 
-        full_block_range = set(range(min_block, max_block + 1))
+        existing_blocks = set(block_qs.values_list("number", flat=True))
+        missing_blocks = []
+        last_block_checked = 0
 
-        existing_blocks = set(block_numbers_qs.values_list("number", flat=True))
+        for num in range(min_block, max_block + 1):
+            last_block_checked = num
+            if num not in existing_blocks:
+                missing_blocks.append(num)
+            if len(missing_blocks) >= 60:
+                break
 
-        missing_blocks = full_block_range - existing_blocks
         if missing_blocks:
+            print(f"[{blockchain.name}] Missing blocks: {missing_blocks}")
+            # پردازش بلاک‌های گم‌شده
             ThirdPartyProviderFactory().create_third_party_service(
                 blockchain.name
             ).check_block_data(missing_blocks)
 
-        # Delete old block records (e.g., older than 1 days)
-        cutoff_date = timezone.now() - timedelta(days=1)
-        BlockHistory.objects.filter(
-            blockchain=blockchain, created_at__lt=cutoff_date
-        ).delete()
+            # غیرفعال کردن رکوردهایی که بررسی شدن
+            BlockHistory.objects.filter(
+                blockchain=blockchain,
+                number__lt=last_block_checked
+            ).update(is_active=False)
+
+        else:
+            # اگر بلاک جا افتاده‌ای نبود، تمام رکوردهای مربوطه غیرفعال می‌شن
+            print(f"[{blockchain.name}] No missing blocks, marking all inactive.")
+            BlockHistory.objects.filter(blockchain=blockchain).update(is_active=False)
+
+    # حذف رکوردهای غیرفعال که بیشتر از ۳ روز پیش ساخته شدن
+    cutoff = timezone.now() - timedelta(days=3)
+    deleted_count = BlockHistory.objects.filter(
+        is_active=False,
+        created_at__lt=cutoff
+    ).delete()
+
+    print(f"[Cleanup] Deleted {deleted_count[0]} old inactive block records.")

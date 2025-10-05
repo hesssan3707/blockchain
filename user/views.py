@@ -1,5 +1,5 @@
 from rest_framework.views import APIView, status
-from user.models.user import User
+from user.models import User
 from rest_framework.response import Response
 from user.serializers import UserRequestSerializer
 

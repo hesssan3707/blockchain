@@ -1,8 +1,8 @@
 from utils.base_model import BaseModel
 from django.db import models
-from user.models.currency import Currency
-from user.models.user import User
-from user.models.blockchian import Blockchain
+from currency.models import Currency
+from user.models import User
+from blockchain.models import Blockchain
 import hashlib
 from provider.nodes.provider_founder_service import ProviderFounderService
 import uuid

@@ -1,7 +1,7 @@
 from django.contrib import admin
-from .models.blockchian import Blockchain
-from .models import Currency
-from .models.user import User
+from blockchain.models import Blockchain
+from currency.models import Currency
+from .models import User
 
 
 class UserAdmin(admin.ModelAdmin):

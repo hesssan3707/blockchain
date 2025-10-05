@@ -1,7 +1,7 @@
 from .base_wallet_generaror_service import BaseWalletGeneratorService
 from provider.enums import BlockchainName
-from user.models.user import User
-from user.models.blockchian import Blockchain
+from user.models import User
+from blockchain.models import Blockchain
 from pycoin.symbols.btc import network
 import os
 import random

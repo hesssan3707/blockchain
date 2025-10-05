@@ -1,8 +1,8 @@
 from utils.base_model import BaseModel
 from django.db import models
-from user.models.currency import Currency
-from user.models.blockchian import Blockchain
-from user.models.user import User
+from currency.models import Currency
+from blockchain.models import Blockchain
+from user.models import User
 
 
 class Income(BaseModel):
