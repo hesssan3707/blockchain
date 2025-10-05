@@ -1,6 +1,6 @@
 from utils.base_model import BaseModel
 from django.db import models
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 
 
 class BlockHistory(BaseModel):

@@ -1,9 +1,9 @@
 from django.db import models
 
-
 class Setting(models.Model):
-    key = models.CharField(max_length=255, unique=True)
+    key = models.CharField(max_length=192, unique=True)
     value = models.TextField(blank=True, null=True)
 
     def __str__(self):
         return self.key
+

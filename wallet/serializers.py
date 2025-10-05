@@ -1,8 +1,8 @@
 from rest_framework import serializers
-from user.models.user import User  # Replace with the actual model you're using
-from user.models.currency import Currency
-from user.models.blockchian import Blockchain
-from wallet.models import Transaction, Setting
+from user.models import User  # Replace with the actual model you're using
+from currency.models import Currency
+from blockchain.models import Blockchain
+from wallet.models import Transaction
 
 
 class TransactionRequestSerializer(serializers.Serializer):
@@ -149,8 +149,3 @@ class SwapSerializer(serializers.Serializer):
         self.validate_currency_symbol(self.initial_data.get("currency_symbol"))
         self.validate_blockchain_name(self.initial_data.get("blockchain_name"))
 
-
-class SettingSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Setting
-        fields = ["key", "value"]

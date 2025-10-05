@@ -1,14 +1,14 @@
 from celery import shared_task, group
 from django.db import transaction
-from user.models.currency import Currency
-from user.models.user import User
+from currency.models import Currency
+from user.models import User
 from provider.nodes.provider_founder_service import ProviderFounderService
 from wallet.models.wallet import Wallet
 from wallet.models.wallet_balance import WalletBalance
 from decimal import Decimal
 from django.db.models import F
 import time
-from etebareshahr_dapp.celery import app
+from app.celery import app
 
 
 @shared_task(rate_limit="5/s")

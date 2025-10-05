@@ -5,12 +5,15 @@ import json
 from provider.enums import BlockchainName
 import logging
 from utils.response import ErrorResponse
-from user.models.currency import Currency
+from currency.models import Currency
 from django.apps import apps
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 from django.db.models import F
 import os
 from django.db import IntegrityError
+
+from provider.tasks.send_transactions import send_transactions_to_php
+from django.utils.timezone import localtime
 
 
 class EtherscanService(ProviderBaseService):
@@ -18,11 +21,16 @@ class EtherscanService(ProviderBaseService):
         "address": os.environ.get("ETH_WITHDRAWAL_PUBLIC_KEY"),
         "private_key": os.environ.get("ETH_WITHDRAWAL_PRIVATE_KEY"),
     }
+    WITHDRAWAL_ADDRESSES = [
+        os.environ.get("ETH_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+        os.environ.get("ETH_WITHDRAWAL_PUBLIC_KEY")
+    ]
 
     def __init__(self):
         super().__init__()
         self.provider = self.get_provider_by_name(self.provider_names.ETHERSCAN.value)
         self.blockchain_name = BlockchainName
+        self.blockchain = Blockchain.objects.get(name="ETH")
         self.web3 = Web3(Web3.HTTPProvider("https://ethereum.publicnode.com"))
 
     def get_base_url(self):
@@ -411,11 +419,11 @@ class EtherscanService(ProviderBaseService):
             Wallet.update_wallet_balance_with_data(transaction_data)
             return transaction_hash
 
-    def create_batch_request(self, block_nmbers=None):
+    def create_batch_request(self, block_numbers=None):
         batch_payload = []
-        if block_nmbers:
+        if block_numbers:
             # for get missing blocks
-            for block_number in block_nmbers:
+            for block_number in block_numbers:
                 batch_payload.append(
                     {
                         "jsonrpc": "2.0",
@@ -426,7 +434,13 @@ class EtherscanService(ProviderBaseService):
                 )
             return batch_payload
         block_num = self.web3.eth.get_block_number()
-        for block_number in range(block_num - 5, block_num):
+        BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
+        last_read_block = BlockHistory.objects.filter(blockchain=self.blockchain).order_by('-number').first()
+        if(last_read_block):
+            unread_blocks_count = 30 if block_num-last_read_block.number > 30 else block_num-last_read_block.number
+        else:
+            unread_blocks_count = 30
+        for block_number in range(block_num-unread_blocks_count, block_num):
             batch_payload.append(
                 {
                     "jsonrpc": "2.0",
@@ -457,70 +471,54 @@ class EtherscanService(ProviderBaseService):
         )
         return response.json()
 
-    def get_transaction_currency_amount(
-        self, blockchain, tx, wallet_addresses, transaction_hashes
-    ):
-        if (
-            int(tx["value"], 16) > 0
-            and tx["to"] in wallet_addresses
-            or tx["from"] in wallet_addresses
-            or tx["hash"] in transaction_hashes
-        ):
-            Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-            currency = Currency.objects.get(blockchain=blockchain, symbol="ETH")
-            amount = self.web3.from_wei(int(tx["value"], 16), "ether")
-            try:
-                wallet = Wallet.objects.get(
-                    public_key__iexact=tx["to"], blockchain=blockchain
-                )
-            except:
-                wallet = None
-            return currency, amount, wallet
+    def get_transaction_currency_amount(self, tx):
+        if tx["from"] in self.WITHDRAWAL_ADDRESSES:
+            return None, None, None
 
-        # Check for token transfer
-        if (
-            tx["input"][:10] == "0xa9059cbb"
-        ):  # Method ID for `transfer(address,uint256)`
+        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
+
+        # Native coin (e.g., BNB)
+        if int(tx["value"], 16) > 0:
+            try:
+                currency = Currency.objects.get(blockchain=self.blockchain, symbol="ETH")
+                amount = self.web3.from_wei(int(tx["value"], 16), "ether")
+
+                try:
+                    wallet = Wallet.objects.get(
+                        public_key__iexact=tx["to"],
+                        blockchain=self.blockchain,
+                    )
+                except Wallet.DoesNotExist:
+                    wallet = None
+
+                return currency, amount, wallet
+            except Exception as e:
+                return None, None, None
+
+        # Token transfer
+        if tx.get("input", "")[:10] == "0xa9059cbb":
             try:
                 currency = Currency.objects.get(
                     blockchain=blockchain, token_address=tx["to"]
                 )
                 contract = self.web3.eth.contract(abi=currency.token_abi)
-
-            except:
-                return None, None, None
-            try:
                 _, func_params = contract.decode_function_input(tx["input"])
-                to_address = func_params["_to"]
-                from_address = tx["from"]
-            except Exception:
-                return None, None, None
 
-            if (
-                to_address not in wallet_addresses
-                or from_address not in wallet_addresses
-            ):
-                return None, None, None
-            try:
+                to_address = func_params["recipient"]
+                value_in_ether = self.web3.from_wei(func_params["amount"], "ether")
 
-                currency = Currency.objects.get(
-                    blockchain=blockchain, token_address=tx["to"]
-                )
-                token_contract = self.web3.eth.contract(
-                    address=self.web3.to_checksum_address(tx["to"]),
-                    abi=currency.token_abi,
-                )
-                decimals = token_contract.functions.decimals().call()
-                token_value = func_params["_value"] / (10**decimals)
                 try:
                     wallet = Wallet.objects.get(
-                        public_key__iexact=to_address, blockchain=blockchain
+                        public_key__iexact=str(to_address),
+                        blockchain=blockchain
                     )
-                except:
+                except Wallet.DoesNotExist:
                     wallet = None
-                return currency, token_value, wallet
-            except:
-                pass
+
+                return currency, value_in_ether, wallet
+            except Exception as e:
+                return None, None, None
+
         return None, None, None
 
     def check_block_data(self, missing_blocks=None):
@@ -532,35 +530,28 @@ class EtherscanService(ProviderBaseService):
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
-        blockchain = Blockchain.objects.get(name="ETH")
-        wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
-            "public_key", flat=True
-        )
-        exist_transactions = Transaction.objects.filter(
-            blockchain=blockchain, status="waiting"
-        ).values_list("transaction_hash", flat=True)
-        wallet_list = [string.lower() for string in wallet_list]
         if missing_blocks:
             blocks_data = self.fetch_missing_blocks_data(missing_blocks)
         else:
             blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
             block_histories_to_create.append(
-                BlockHistory(number=block["id"], blockchain=blockchain)
+                BlockHistory(number=block["id"], blockchain=self.blockchain)
             )
 
             for tx in block["result"]["transactions"]:
-                currency, amount, wallet = self.get_transaction_currency_amount(
-                    blockchain, tx, wallet_list, exist_transactions
-                )
+                currency, amount, wallet = self.get_transaction_currency_amount(tx)
+                if(wallet == None):
+                    continue
                 if currency:
-                    if not Transaction.objects.filter(
+                    transaction = Transaction.objects.filter(
                         transaction_hash=tx["hash"]
-                    ).exists():
+                    ).first()
+                    if not transaction:
                         transactions_to_create.append(
                             Transaction(
                                 currency=currency,
-                                blockchain=blockchain,
+                                blockchain=self.blockchain,
                                 wallet=wallet,
                                 user=wallet.user,
                                 transaction_hash=tx["hash"],
@@ -571,23 +562,29 @@ class EtherscanService(ProviderBaseService):
                             )
                         )
                     else:
-                        tx_status = self.web3.eth.get_transaction_receipt(tx["hash"])
-                        if tx_status:
-                            if tx_status["status"] == 1:
-                                tx_status = "success"
-                            else:
-                                tx_status = "failed"
+                        tx_receipt = self.web3.eth.get_transaction_receipt(tx["hash"])
+                        if tx_receipt:
+                            tx_status = "success" if tx_receipt["status"] == 1 else "failed"
                         else:
                             tx_status = "failed"
-                        transactions_to_update.append(tx["hash"])
-
+                        transaction.status = tx_status
+                        transaction.save()
         try:
             if transactions_to_create:
-                Transaction.objects.bulk_create(transactions_to_create)
-            if transactions_to_update:
-                Transaction.objects.filter(
-                    transaction_hash__in=transactions_to_update
-                ).update(status=tx_status)
+                created_transactions = Transaction.objects.bulk_create(transactions_to_create)
+                tx_data = []
+                for tx in created_transactions:
+                    tx_data.append({
+                        "external_wallet": tx.external_wallet,
+                        "to": tx.wallet.public_key,
+                        "transaction_hash": tx.transaction_hash,
+                        "value": float(tx.value),  # مطمئن شو JSON قابل تبدیل باشه
+                        "created_at_timestamp": int(localtime(tx.created_at).timestamp()),
+                        "currency_name": tx.currency.symbol,  # فرض بر اینه که relation ها prefetch شده‌اند
+                        "blockchain_name": tx.blockchain.name,
+                        "memo": tx.memo or ""
+                    })
+                send_transactions_to_php.apply_async(args=[tx_data], queue='send_transaction_queue')
             if block_histories_to_create:
                 BlockHistory.objects.bulk_create(block_histories_to_create)
         except IntegrityError:
