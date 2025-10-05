@@ -12,17 +12,24 @@ import os
 from django.db.models import F
 from django.db import IntegrityError
 import uuid
+from provider.tasks.send_transactions import send_transactions_to_php
+from django.utils.timezone import localtime
 
 class BsscanService(ProviderBaseService):
     BSC_FEE_WALLET = {
         "address": os.environ.get("BSC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
         "private_key": os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY"),
     }
+    WITHDRAWAL_ADDRESSES = [
+        os.environ.get("BSC_SMALL_WITHDRAWAL_PUBLIC_KEY"),
+        os.environ.get("BSC_WITHDRAWAL_PUBLIC_KEY")
+    ]
 
     def __init__(self):
         super().__init__()
         self.provider = self.get_provider_by_name(self.provider_names.BSSCAN.value)
         self.blockchain_name = BlockchainName
+        self.blockchain = Blockchain.objects.get(name="BSC")
         self.web3 = Web3(Web3.HTTPProvider("https://bsc-dataseed.binance.org"))
 
     def is_wallet_flagged(self, address):
@@ -144,7 +151,13 @@ class BsscanService(ProviderBaseService):
                 )
             return batch_payload
         block_num = self.web3.eth.get_block_number()
-        for block_number in range(block_num - 20, block_num):
+        BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
+        last_read_block = BlockHistory.objects.filter(blockchain=self.blockchain).order_by('-number').first()
+        if(last_read_block):
+            unread_blocks_count = 60 if block_num-last_read_block.number > 60 else block_num-last_read_block.number
+        else:
+            unread_blocks_count = 60
+        for block_number in range(block_num-unread_blocks_count, block_num):
             batch_payload.append(
                 {
                     "jsonrpc": "2.0",
@@ -175,61 +188,56 @@ class BsscanService(ProviderBaseService):
         )
         return response.json()
 
-    def get_transaction_currency_amount(
-        self, blockchain, tx, wallet_addresses, transaction_hashes
-    ):
-        if (
-            int(tx["value"], 16) > 0
-            and tx["to"] in wallet_addresses
-            or tx["from"] in wallet_addresses
-            or tx["hash"] in transaction_hashes
-        ):
-            Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
-            currency = Currency.objects.get(blockchain=blockchain, symbol="BNB")
-            amount = self.web3.from_wei(int(tx["value"], 16), "ether")
+    def get_transaction_currency_amount(self, tx):
+        if tx["from"] in self.WITHDRAWAL_ADDRESSES:
+            return None, None, None
+
+        Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
+
+        # Native coin (e.g., BNB)
+        if int(tx.get("value", "0x0"), 16) > 0:
             try:
-                wallet = Wallet.objects.get(
-                    public_key__iexact=tx["to"],
-                    blockchain=blockchain,
-                )
-            except:
-                wallet = None
+                currency = Currency.objects.get(blockchain=self.blockchain, symbol="BNB")
+                amount = self.web3.from_wei(int(tx["value"], 16), "ether")
 
-            return currency, amount, wallet
+                try:
+                    wallet = Wallet.objects.get(
+                        public_key__iexact=tx["to"],
+                        blockchain=self.blockchain,
+                    )
+                except Wallet.DoesNotExist:
+                    wallet = None
 
-        # Check for token transfer
-        if (
-            tx["input"][:10] == "0xa9059cbb"
-        ):  # Method ID for `transfer(address,uint256)`
+                return currency, amount, wallet
+            except Exception as e:
+                return None, None, None
+
+        # Token transfer
+        if tx.get("input", "")[:10] == "0xa9059cbb":
             try:
                 currency = Currency.objects.get(
                     blockchain=blockchain, token_address=tx["to"]
                 )
                 contract = self.web3.eth.contract(abi=currency.token_abi)
-
-            except:
-                return None, None, None
-            try:
                 _, func_params = contract.decode_function_input(tx["input"])
+
                 to_address = func_params["recipient"]
-                from_address = tx["from"]
                 value_in_ether = self.web3.from_wei(func_params["amount"], "ether")
+
+                try:
+                    wallet = Wallet.objects.get(
+                        public_key__iexact=str(to_address),
+                        blockchain=blockchain
+                    )
+                except Wallet.DoesNotExist:
+                    wallet = None
+
+                return currency, value_in_ether, wallet
             except Exception as e:
                 return None, None, None
 
-            if (
-                to_address not in wallet_addresses
-                or from_address not in wallet_addresses
-            ):
-                return None, None, None
-            try:
-                wallet = Wallet.objects.get(
-                    public_key__iexact=to_address, blockchain=blockchain
-                )
-            except:
-                wallet = None
-            return currency, value_in_ether, wallet
         return None, None, None
+
 
     def check_block_data(self, missing_blocks=None):
         transactions_to_create = []
@@ -239,36 +247,28 @@ class BsscanService(ProviderBaseService):
         Wallet = apps.get_model(app_label="wallet", model_name="Wallet")
         BlockHistory = apps.get_model(app_label="wallet", model_name="BlockHistory")
         Transaction = apps.get_model(app_label="wallet", model_name="Transaction")
-        blockchain = Blockchain.objects.get(name="BSC")
-        wallet_list = Wallet.objects.filter(blockchain=blockchain).values_list(
-            "public_key", flat=True
-        )
-        wallet_list = [string.lower() for string in wallet_list]
-
-        exist_transactions = Transaction.objects.filter(
-            blockchain=blockchain, status="waiting"
-        ).values_list("transaction_hash", flat=True)
         if missing_blocks:
             blocks_data = self.fetch_missing_blocks_data(missing_blocks)
         else:
             blocks_data = self.fetch_blocks_data()
         for block in blocks_data:
             block_histories_to_create.append(
-                BlockHistory(number=block["id"], blockchain=blockchain)
+                BlockHistory(number=block["id"], blockchain=self.blockchain)
             )
 
             for tx in block["result"]["transactions"]:
-                currency, amount, wallet = self.get_transaction_currency_amount(
-                    blockchain, tx, wallet_list, exist_transactions
-                )
+                currency, amount, wallet = self.get_transaction_currency_amount(tx)
+                if(wallet == None):
+                    continue
                 if currency:
-                    if not Transaction.objects.filter(
+                    transaction = Transaction.objects.filter(
                         transaction_hash=tx["hash"]
-                    ).exists():
+                    ).first()
+                    if not transaction:
                         transactions_to_create.append(
                             Transaction(
                                 currency=currency,
-                                blockchain=blockchain,
+                                blockchain=self.blockchain,
                                 user=wallet.user,
                                 wallet=wallet,
                                 transaction_hash=tx["hash"],
@@ -279,24 +279,30 @@ class BsscanService(ProviderBaseService):
                             )
                         )
                     else:
-                        tx_status = self.web3.eth.get_transaction_receipt(tx["hash"])
-                        if tx_status:
-                            if tx_status["status"] == 1:
-                                tx_status = "success"
-                            else:
-                                tx_status = "failed"
+                        tx_receipt = self.web3.eth.get_transaction_receipt(tx["hash"])
+                        if tx_receipt:
+                            tx_status = "success" if tx_receipt["status"] == 1 else "failed"
                         else:
                             tx_status = "failed"
-                        transactions_to_update.append(tx["hash"])
-
+#                         transactions_to_update.append(tx["hash"])
+                        transaction.status = tx_status
+                        transaction.save()
         try:
             if transactions_to_create:
-                Transaction.objects.bulk_create(transactions_to_create)
-
-            if transactions_to_update:
-                Transaction.objects.filter(
-                    transaction_hash__in=transactions_to_update
-                ).update(status=tx_status)
+                created_transactions = Transaction.objects.bulk_create(transactions_to_create)
+                tx_data = []
+                for tx in created_transactions:
+                    tx_data.append({
+                        "external_wallet": tx.external_wallet,
+                        "to": tx.wallet.public_key,
+                        "transaction_hash": tx.transaction_hash,
+                        "value": float(tx.value),  # مطمئن شو JSON قابل تبدیل باشه
+                        "created_at_timestamp": int(localtime(tx.created_at).timestamp()),
+                        "currency_name": tx.currency.symbol,  # فرض بر اینه که relation ها prefetch شده‌اند
+                        "blockchain_name": tx.blockchain.name,
+                        "memo": tx.memo or ""
+                    })
+                send_transactions_to_php.apply_async(args=[tx_data], queue='send_transaction_queue')
             if block_histories_to_create:
                 BlockHistory.objects.bulk_create(block_histories_to_create)
 
@@ -416,6 +422,8 @@ class BsscanService(ProviderBaseService):
                 nonce = int(response_data["result"], 16)
                 return nonce
             else:
+                if "error" in response_data:
+                    raise ErrorResponse(f"API Error: {response_data['error']}")
                 raise ErrorResponse("Missing 'result' in the response JSON")
 
         except requests.RequestException as e:
@@ -689,10 +697,10 @@ class BsscanService(ProviderBaseService):
         tx_type="withdrawal",
     ):
         try:
-            if self.is_wallet_flagged(sender_address) or self.is_wallet_flagged(
-                recipient_address
-            ):
-                return False, "Sender wallet or Recipient wallet Flagged"
+#             if self.is_wallet_flagged(
+#                 recipient_address
+#             ):
+#                 return False, "Sender wallet or Recipient wallet Flagged"
 
             if tx_type == "balance_collector":
                 return self.create_balance_collector_transaction(
@@ -712,7 +720,6 @@ class BsscanService(ProviderBaseService):
                     nonce,
                     amount,
                 )
-
             private_key = os.environ.get("BSC_SMALL_WITHDRAWAL_PRIVATE_KEY")
 
             signed_transaction = self.sign_transaction(transaction_dict, private_key)

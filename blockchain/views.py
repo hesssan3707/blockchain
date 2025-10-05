@@ -27,7 +27,6 @@ class ToggleBlockchainStatusView(APIView):
             symbol = serializer.validated_data["symbol"].upper()
             is_active = serializer.validated_data["is_active"]
             blockchain = Blockchain.objects.filter(name__iexact=symbol)
-            periodicTask = PeriodicTask.objects.filter(name__iexact='get_'+symbol+'_blocks')
 
             if not blockchain.exists():
                 return Response({
@@ -36,6 +35,7 @@ class ToggleBlockchainStatusView(APIView):
                     "status": 404
                 },status=status.HTTP_404_NOT_FOUND)
 
+            periodicTask = PeriodicTask.objects.filter(name__iexact=f"{blockchain.first().name.lower()}_blockchain_sync_task")
             task_id = f"blockchain_sync_{blockchain.first().name.lower()}"
             if is_active:
                 if not periodicTask.exists():
@@ -47,7 +47,7 @@ class ToggleBlockchainStatusView(APIView):
                 blockchain.update(is_active=True)
                 periodicTask.update(enabled=True)
                 if not is_task_active(task_id):
-                    activate_blockchain_sync_task(blockchain.first())
+                    activate_blockchain_sync(blockchain.first())
                 msg = "شبکه مورد نظر فعال شد"
             else:
                 blockchain.update(is_active=False)
@@ -85,10 +85,10 @@ class ToggleAllBlockchainsStatusView(APIView):
                     blockchain.save()
 
                     # تسک مرتبط با نام get_{SYMBOL}_blocks
-                    task_name = f"get_{blockchain.name.lower()}_blocks"
+                    task_name = f"{blockchain.name.lower()}_blockchain_sync_task"
                     PeriodicTask.objects.filter(name__iexact=task_name).update(enabled=is_active)
                     if(is_active == 1):
-                        activate_blockchain_sync_task(blockchain)
+                        activate_blockchain_sync(blockchain)
                     else:
                         kill_blockchain_sync_task(blockchain)
 
