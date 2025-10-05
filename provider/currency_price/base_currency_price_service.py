@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from provider.models import Provider
 from provider.enums import ProviderNames
-from user.models.currency import Currency
+from currency.models import Currency
 
 
 class BaseCurrencyPriceService(ABC):

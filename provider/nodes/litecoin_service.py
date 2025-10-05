@@ -3,10 +3,10 @@ from provider.enums import BlockchainName
 import logging
 import requests
 from utils.response import ErrorResponse
-from user.models.currency import Currency
+from currency.models import Currency
 from django.apps import apps
 
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 import os
 from django.db.models import F
 import json
@@ -218,7 +218,8 @@ class LitecoinService(ProviderBaseService):
         response = requests.get(url, headers=headers)
         if response.status_code == 200:
             data = response.json()
-            for txn in data.get("txrefs", []):
+            unspends = data.get("txrefs") or data.get("unconfirmed_txrefs")
+            for txn in unspends:
                 coin_value = txn.get("value")
                 script = h2b(txn.get("script"))
                 previous_hash = h2b_rev(txn.get("tx_hash"))
@@ -268,10 +269,10 @@ class LitecoinService(ProviderBaseService):
                 sender_address,
                 recipient_address,
                 amount_to_send,
-                fee * 100_000_000,
+                fee,
             )
             transaction_hash = self.broadcast_transaction(transaction)
-            return True, transaction_hash
+            return True, transaction_hash["tx"]["hash"]
         except Exception as e:
             return False, e
 

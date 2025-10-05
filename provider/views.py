@@ -10,16 +10,16 @@ from provider.nodes.provider_founder_service import ProviderFounderService
 from provider.enums import ProviderNames
 from provider.currency_price.coin_market_cap_service import CoinMarketCapService
 from wallet.models.wallet_balance import WalletBalance
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 from wallet.models.transaction import Transaction
 from wallet.models.wallet import Wallet
 from provider.wallet_generator.wallet_generator_factory import (
     WalletGeneratorFactory,
 )
-from user.models.user import User
+from user.models import User
 from django.shortcuts import render
-from user.models.currency import Currency
-from user.models.blockchian import Blockchain
+from currency.models import Currency
+from blockchain.models import Blockchain
 from django.utils import timezone
 import logging
 from django.contrib.auth import get_user
@@ -36,8 +36,8 @@ class ProviderView(APIView):
 
     def get(self, request):
         print()
-        ThirdPartyProviderFactory().create_third_party_service("TRON").check_block_data(
-            [67908154]
+        ThirdPartyProviderFactory().create_third_party_service("BSC").check_block_data(
+            [45033380]
         )
         # test = Transaction.get_user_balance(user, balance_collector_tr=True)
         # balance_collector_task()

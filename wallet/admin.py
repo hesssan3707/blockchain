@@ -3,7 +3,7 @@ from .models.wallet import Wallet
 from .models.wallet_balance import WalletBalance
 from .models.transaction import Transaction
 from .models.block_history import BlockHistory
-from .models.setting import Setting
+from setting.models import Setting
 class WalletAdmin(admin.ModelAdmin):
     list_display = ("user", "blockchain", "public_key", "is_active")
     search_fields = ("user__username", "public_key", "blockchain__name")

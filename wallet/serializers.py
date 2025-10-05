@@ -1,8 +1,8 @@
 from rest_framework import serializers
-from user.models.user import User  # Replace with the actual model you're using
-from user.models.currency import Currency
-from user.models.blockchian import Blockchain
-from wallet.models import Transaction, Setting
+from user.models import User  # Replace with the actual model you're using
+from currency.models import Currency
+from blockchain.models import Blockchain
+from wallet.models import Transaction
 
 
 class TransactionRequestSerializer(serializers.Serializer):
@@ -66,10 +66,18 @@ class TransactionRequestSerializer(serializers.Serializer):
             )
         return value
 
+    def validate_transaction_id(self, value):
+        if Transaction.objects.filter(transaction_id=value).exists():
+            raise serializers.ValidationError(
+                "A transaction with this transaction_id already exists."
+            )
+        return value
+
     def __call__(self, *args, **kwargs):
         self.validate_user_identifier(self.initial_data.get("user_identifier"))
         self.validate_currency_symbol(self.initial_data.get("currency_symbol"))
         self.validate_blockchain_name(self.initial_data.get("blockchain_name"))
+        self.validate_transaction_id(self.initial_data.get("transaction_id"))
 
 
 class TransactionSerializer(serializers.ModelSerializer):
@@ -141,8 +149,3 @@ class SwapSerializer(serializers.Serializer):
         self.validate_currency_symbol(self.initial_data.get("currency_symbol"))
         self.validate_blockchain_name(self.initial_data.get("blockchain_name"))
 
-
-class SettingSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Setting
-        fields = ["key", "value"]

@@ -5,6 +5,7 @@ from django.core.cache import cache
 
 class Blockchain(BaseModel):
     name = models.CharField(null=False, max_length=50, db_index=True)
+    bpm = models.FloatField(null=False , default = 1)
     extra_info = models.JSONField(null=True)
 
     def __str__(self):

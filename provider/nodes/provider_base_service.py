@@ -3,10 +3,10 @@ from abc import ABC
 from provider.models import Provider
 from typing import Union
 from provider.enums import ProviderNames
-from user.models.currency import Currency
+from currency.models import Currency
 from django.apps import apps
 import requests
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
 from web3 import Web3
 from utils.response import SuccessResponse, ErrorResponse
 from django.db.models import Sum, F, FloatField, ExpressionWrapper, Q, Case, When, Value

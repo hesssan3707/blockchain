@@ -4,7 +4,8 @@ from eth_keyfile import create_keyfile_json
 from tronpy import Tron
 from typing import Optional
 from provider.enums import BlockchainName
-from user.models.blockchian import Blockchain
+from blockchain.models import Blockchain
+from user.models import User
 
 
 # import ecdsa
@@ -14,7 +15,7 @@ from user.models.blockchian import Blockchain
 
 class TRONWalletGeneratorService(BaseWalletGeneratorService):
 
-    def generate_wallet(self, user):
+    def generate_wallet(self, user:User):
         blockchain = Blockchain.objects.get(name=BlockchainName.TRON.name)
 
         if not self.does_user_have_wallet(user.id, blockchain.id):
