@@ -1,7 +1,8 @@
 import os
 import requests
 from wallet.models.wallet import Wallet
-from user.models import User, Blockchain
+from user.models import User
+from blockchain.models import Blockchain
 from provider.nodes.provider_founder_service import ProviderFounderService
 
 

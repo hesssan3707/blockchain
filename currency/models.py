@@ -12,7 +12,7 @@ class Currency(BaseModel):
 
     symbol = models.CharField(max_length=255, db_index=True)
     blockchain = models.ForeignKey(
-        "Blockchain", on_delete=models.PROTECT, db_index=True, related_name="blockchain"
+        "blockchain.Blockchain", on_delete=models.PROTECT, db_index=True, related_name="blockchain"
     )
     type = models.CharField(max_length=5, choices=CURRENCY_TYPE_CHOICES)
     token_address = models.CharField(
@@ -71,3 +71,8 @@ class Currency(BaseModel):
         if self.type == "token":
             return True
         return False
+
+    def save(self, *args, **kwargs):
+            if self.symbol:
+                self.symbol = self.symbol.upper()
+            super().save(*args, **kwargs)
